@@ -20,16 +20,23 @@ Or in VS Code: **Run and Debug → "Sportive Scout app"**. The app opens in your
 in *Sample (fake demo)* mode. The teams in it are made up.
 
 ## Analyze real games
-1. Put the two videos in `film/` (one of your team, one of your opponent).
-2. Fill in `games.yaml` (team names, kit colors, attacking direction, kickoff and
-   2nd-half start times, goal times).
-3. Test extraction on 5 minutes:
-   `python -m src.extract --game GAME_ID --minutes 5`
-   then look at the grids in `frames/GAME_ID/pass1/`.
-4. Ask Claude Code to log the batches (see "How to log a batch" in CLAUDE.md).
-5. Extract key moments: `python -m src.extract --game GAME_ID --pass 2`, and log them.
-6. Open the app and switch the sidebar to *My games*. Or write markdown reports with
-   `python -m src.report`.
+**The easy way (in the app):** run `streamlit run app.py`, pick *My games* in the
+sidebar, and use the **Add a game** screen:
+1. Drop in the video (or pick one you copied into `film/`; best for files over 4 GB).
+2. Say whether it's your team or the opponent, type the team names, and pick each
+   team's shirt and shorts colors.
+3. Pick which side of the screen they attack in the 1st half, and the kickoff time.
+4. Click **Save game**, then **Quick test: first 5 minutes** (or **Whole game**).
+5. In Claude Code, say "log the next batch for GAME_ID" (the app shows the exact line).
+Do this once for your team's video and once for the opponent's.
+
+**By hand:** put the videos in `film/`, fill in `games.yaml` (team names, kit colors,
+attacking direction, kickoff and 2nd-half start times, goal times), then run
+`python -m src.extract --game GAME_ID --minutes 5` and look at the grids in
+`frames/GAME_ID/pass1/`.
+
+After logging: extract key moments with `python -m src.extract --game GAME_ID --pass 2`
+and log them too. Reports show up in the app, or write markdown with `python -m src.report`.
 
 ## How it works
 | Step | File | What it does |

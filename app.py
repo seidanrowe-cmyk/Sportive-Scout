@@ -7,7 +7,7 @@ import json
 import matplotlib.pyplot as plt
 import streamlit as st
 
-from src import config, sample_data, visualize as viz
+from src import config, extract, games_store, sample_data, visualize as viz
 from src.aggregate import team_profile
 from src.analyzer import load_progress
 from src.insights import context_notes, game_plan, strengths, weaknesses
@@ -222,13 +222,175 @@ def progress_tab(cfg, sample):
             "python -m src.report                               # write reports", language="bash")
 
 
+
+# ---------- add a game tab ----------
+
+def add_game_tab():
+    """Coach drops in film, says which team is theirs and what color it wears."""
+    st.subheader("Add a game")
+    st.write("Add one video of **your team** and one of **the opponent** you're preparing for. "
+             "Sportive Scout turns the video into still frames, then the moments get logged "
+             "and the scouting report fills in.")
+
+    # 1. the film
+    st.markdown("#### 1. The film")
+    source = st.radio("Where is the video?", ["Upload it here", "It's already in the film/ folder"],
+                      horizontal=True, key="add_source")
+    upload, existing = None, None
+    if source == "Upload it here":
+        upload = st.file_uploader("Drop the game video here", type=games_store.VIDEO_TYPES,
+                                  key="add_upload")
+        st.caption("Up to 4 GB. For bigger files, copy the video into the `film/` folder "
+                   "and pick the second option.")
+    else:
+        videos = games_store.list_videos()
+        if not videos:
+            st.info("No videos in `film/` yet. Copy one in, then refresh this page.")
+        existing = st.selectbox("Pick the video", videos, key="add_existing") if videos else None
+
+    # 2. whose film and which team is which
+    st.markdown("#### 2. Which team is which")
+    whose = st.radio("Who are we analyzing in this video?",
+                     ["My team", "The opponent we're scouting"], horizontal=True, key="add_whose")
+    team_analyzed = "us" if whose == "My team" else "opponent"
+    cfg = config.load_config() if config.GAMES_FILE.exists() else {"matchup": {}, "games": []}
+    known = cfg["matchup"].get("our_team" if team_analyzed == "us" else "opponent", "")
+    if known in games_store.TEMPLATE_TEAMS:
+        known = ""
+    left, right = st.columns(2)
+    team = left.text_input("Team name" if team_analyzed == "us" else "Opponent's name",
+                           value=known, key=f"add_team_{team_analyzed}")
+    other = right.text_input("Who are they playing in this video?", key="add_other")
+    label = team or ("your team" if team_analyzed == "us" else "the opponent")
+
+    # 3. colors
+    st.markdown(f"#### 3. What color is {label} wearing?")
+    analyzed_kit = kit_picker(label, "add_kit_a", default_shirt=0)
+    st.markdown(f"**And {other or 'the other team'}?** (so the two teams can be told apart)")
+    other_kit = kit_picker(other or "the other team", "add_kit_b", default_shirt=2)
+
+    # 4. direction + clock
+    st.markdown("#### 4. Kickoff details")
+    direction = st.radio(f"In the first half, which side of the screen does {label} attack?",
+                         ["Right →", "← Left"], horizontal=True, key="add_dir")
+    st.caption("Look at kickoff: the goal they shoot at in the first half. "
+               "Teams switch sides at halftime; the app handles that.")
+    c = st.columns(3)
+    kickoff = c[0].text_input("Kickoff happens at video time", "00:00", key="add_ko",
+                              help="As shown in your video player, like 02:15")
+    half_end = c[1].text_input("1st half ends at (optional)", key="add_h1",
+                               help="Skips the halftime break")
+    second = c[2].text_input("2nd half kicks off at (optional)", key="add_h2")
+    with st.expander("More about the game (optional, makes the report smarter)"):
+        c = st.columns(3)
+        score = c[0].text_input(f"Final score ({label} first)", placeholder="2-1", key="add_score")
+        strength = c[1].selectbox("Other team compared to them", ["similar", "weaker", "stronger"],
+                                  key="add_strength")
+        playoff = c[2].checkbox("Playoff game", key="add_playoff")
+        notes = st.text_area("Notes", key="add_notes",
+                             placeholder="Rainy, star striker was out, ...")
+
+    problems = add_game_problems(upload, existing, source, team, other, [kickoff, half_end, second])
+    for p in problems:
+        st.caption("⚠️ " + p)
+    if st.button("Save game", type="primary", disabled=bool(problems)):
+        with st.spinner("Saving the video..."):
+            file_name = games_store.save_upload(upload) if upload else existing
+        taken = {g["id"] for g in cfg["games"]}
+        entry = games_store.build_entry({
+            "id": games_store.make_game_id(team, other, taken),
+            "file": file_name, "team_analyzed": team_analyzed,
+            "analyzed_team_name": team.strip(), "other_team_name": other.strip(),
+            "analyzed_kit": analyzed_kit, "other_kit": other_kit,
+            "attacking_direction": "right" if direction.startswith("Right") else "left",
+            "kickoff_time": kickoff.strip(), "first_half_end": half_end.strip(),
+            "second_half_start": second.strip(), "final_score": score.strip(),
+            "opponent_strength": strength, "playoff": playoff, "notes": notes.strip()})
+        game_id = games_store.add_game(entry)
+        st.session_state["prep_game"] = game_id
+        st.cache_data.clear()
+        st.success(f"Saved **{game_id}**: {team} in {analyzed_kit}.")
+
+    prepare_section()
+
+
+def kit_picker(team_label, key, default_shirt):
+    """Shirt + shorts color dropdowns. Returns text like "red shirts, white shorts"."""
+    c = st.columns([1, 1, 2])
+    colors = games_store.KIT_COLORS
+    shirt = c[0].selectbox("Shirt", colors, index=default_shirt, key=f"{key}_shirt")
+    shorts = c[1].selectbox("Shorts", colors, index=default_shirt, key=f"{key}_shorts")
+    details = c[2].text_input("Anything else? (optional)", key=f"{key}_details",
+                              placeholder="black sleeves, striped socks, GK in green")
+    return games_store.kit_description(shirt, shorts, details)
+
+
+def add_game_problems(upload, existing, source, team, other, times):
+    """Things that must be fixed before the game can be saved."""
+    problems = []
+    if source == "Upload it here" and upload is None:
+        problems.append("Drop in a video first.")
+    if source != "Upload it here" and not existing:
+        problems.append("Pick a video from the film/ folder.")
+    if not team.strip():
+        problems.append("Type the team name.")
+    if not other.strip():
+        problems.append("Type who they're playing in this video.")
+    for t in times:
+        try:
+            config.parse_time(t.strip())
+        except ValueError:
+            problems.append(f"'{t}' isn't a time. Use mm:ss, like 02:15.")
+    return problems
+
+
+def prepare_section():
+    """Step 2: turn a saved game's video into frame grids for analysis."""
+    st.divider()
+    st.markdown("#### Get the film ready for analysis")
+    if not config.GAMES_FILE.exists():
+        return
+    games = [g for g in config.load_config()["games"] if g["id"] not in games_store.TEMPLATE_IDS]
+    if not games:
+        st.caption("Save a game above first.")
+        return
+    ids = [g["id"] for g in games]
+    pick = st.session_state.get("prep_game")
+    game_id = st.selectbox("Game", ids, index=ids.index(pick) if pick in ids else len(ids) - 1,
+                           key="prep_select")
+    game = next(g for g in games if g["id"] == game_id)
+    st.caption(f"{game['analyzed_team_name']} ({game['kit_colors'].get('analyzed_team')}) vs "
+               f"{game['other_team_name']} ({game['kit_colors'].get('other_team')}), "
+               f"video `film/{game['file']}`")
+    if not (config.FILM_DIR / game["file"]).exists():
+        st.error(f"Video not found: film/{game['file']}")
+        return
+    c = st.columns(2)
+    test = c[0].button("Quick test: first 5 minutes", key="prep_test")
+    full = c[1].button("Whole game", key="prep_full")
+    if test or full:
+        with st.spinner("Pulling frames out of the video. A full game takes a few minutes..."):
+            try:
+                extract.run_pass1(game, 5 if test else None)
+            except Exception as err:          # ffmpeg missing, broken video, ...
+                st.error(f"Couldn't read the video: {err}")
+                return
+        manifest = config.FRAMES_DIR / game_id / "pass1" / "manifest.json"
+        batches = json.loads(manifest.read_text())["batches"]
+        grids = sum(len(b["grids"]) for b in batches)
+        st.success(f"Ready: {grids} frame grids in {len(batches)} batches.")
+        st.markdown("**Next:** in Claude Code, say:")
+        st.code(f"log the next batch for {game_id}", language="text")
+        st.caption("Claude Code looks at each grid and logs what happens (shots, turnovers, "
+                   "shape). The report tabs fill in as batches get logged.")
+
 # ---------- page ----------
 
 def main():
     st.title("⚽ Sportive Scout")
-    has_real = config.GAMES_FILE.exists()
+    real = real_games_exist()
     choice = st.sidebar.radio("Data", ["Sample (fake demo)", "My games (games.yaml)"],
-                              index=0, disabled=not has_real)
+                              index=1 if real else 0)
     sample = choice.startswith("Sample")
     if sample:
         sample_data.ensure()
@@ -236,10 +398,12 @@ def main():
                    "once your film has been analyzed.")
 
     games_file, logs_dir, _ = source_paths(sample)
-    cfg = config.load_config(games_file)
+    cfg = config.load_config(games_file) if games_file.exists() else {"matchup": {}, "games": []}
     m = cfg["matchup"]
-    if not m.get("our_team") or not m.get("opponent"):
-        st.error("Fill in `matchup: our_team` and `opponent` in games.yaml first.")
+    if not sample and (not real or not m.get("our_team") or not m.get("opponent")):
+        st.info("Add a video of **your team** and one of **the opponent** to get a scouting "
+                "report and game plan.")
+        add_game_tab()
         return
     cfg, us, them = load_profiles(sample, logs_fingerprint(logs_dir), games_file.stat().st_mtime)
 
@@ -248,7 +412,7 @@ def main():
                        "the top touchline is their left side.")
 
     tabs = st.tabs([f"🔵 {us['team']} (you)", f"🔴 {them['team']} (opponent)",
-                    "📋 Game plan", "⚙️ Analysis progress"])
+                    "📋 Game plan", "➕ Add a game", "⚙️ Analysis progress"])
     with tabs[0]:
         team_tab(us, "your team")
     with tabs[1]:
@@ -256,7 +420,19 @@ def main():
     with tabs[2]:
         plan_tab(us, them, sample)
     with tabs[3]:
+        if sample:
+            st.info("Switch to *My games* in the sidebar to add your own film.")
+        else:
+            add_game_tab()
+    with tabs[4]:
         progress_tab(cfg, sample)
+
+
+def real_games_exist():
+    """True once games.yaml has a game that isn't one of the shipped examples."""
+    if not config.GAMES_FILE.exists():
+        return False
+    return any(g["id"] not in games_store.TEMPLATE_IDS for g in config.load_config()["games"])
 
 
 main()

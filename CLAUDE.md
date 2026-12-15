@@ -50,9 +50,12 @@ Sportive-Scout/
     insights.py         # strengths, weaknesses, counters, game plan matching
     report.py           # markdown reports + PNGs
     sample_data.py      # generates the fake demo logs
+    games_store.py      # "Add a game" form -> games.yaml entry + film upload
 ```
 
 ## games.yaml
+Usually written by the app's "Add a game" screen (film upload, team names, kit colors,
+attacking direction); can still be edited by hand. Saving keeps a games.yaml.bak copy.
 `matchup: {our_team, opponent}` = the game being prepared for. Then one entry per video:
 `id`, `file`, `team_analyzed` (us/opponent), `analyzed_team_name`, `other_team_name`,
 `kit_colors`, `attacking_direction` (screen side in the 1st half), `kickoff_time`,
