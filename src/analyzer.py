@@ -181,6 +181,10 @@ def normalize_entry(raw, game, pass_no, batch_no, cells_by_time):
         "video_seconds": cell["video_seconds"],
         "half": cell["half"],
         "game_minute": cell["game_minute"],
+        # Set by the frame filter: how many 4s frames this one stands for, and how
+        # much video time it covers (older manifests don't have these).
+        "weight": cell.get("weight", 1),
+        "covers_seconds": cell.get("covers_seconds"),
         "source": f"pass{pass_no}",
         "batch": batch_no,
         "view": view,

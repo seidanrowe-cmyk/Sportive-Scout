@@ -98,9 +98,9 @@ def game_stats(game, logs_dir=config.LOGS_DIR):
         "game_id": game["id"],
         "frames_logged": len(scan),
         "frames_wide": len(wide),
-        "minutes_covered": len(scan) * PASS1_INTERVAL / 60,
+        "minutes_covered": sum(covers(e) for e in scan) / 60,
         "avg_confidence": float(np.mean([e["confidence"] for e in wide])) if wide else 0.0,
-        "possession": Counter(e["possession"] for e in wide),
+        "possession": Counter(),
         "heat_all": empty_heat(),
         "heat_in": empty_heat(),
         "heat_out": empty_heat(),
@@ -124,34 +124,44 @@ def game_stats(game, logs_dir=config.LOGS_DIR):
     return stats
 
 
+def weight(e):
+    """How many 4s frames of play this entry stands for (2 in thinned quiet play)."""
+    return e.get("weight", 1)
+
+
+def covers(e):
+    """Seconds of video this entry covers, including skipped close-ups after it."""
+    return e.get("covers_seconds") or PASS1_INTERVAL
+
+
 def _add_frame(stats, e):
-    """Add one wide-view frame to heat maps, shapes and sides."""
+    """Add one wide-view frame to heat maps, shapes and sides, by its weight."""
+    w = weight(e)
     stats["players"].update(e.get("players", []))
     pos = e["possession"]
+    stats["possession"][pos] += w
     if pos == "analyzed_team":
         add_spots(stats["spots_in"], e.get("analyzed_team_positions"))
+        stats["shape_in"][e["analyzed_team_shape"]] += w
+        stats["block_in"][e["analyzed_team_block"]] += w
+        stats["other_shape_out"][e["other_team_shape"]] += w
     elif pos == "other_team":
         add_spots(stats["spots_out"], e.get("analyzed_team_positions"))
-    if pos == "analyzed_team":
-        stats["shape_in"][e["analyzed_team_shape"]] += 1
-        stats["block_in"][e["analyzed_team_block"]] += 1
-        stats["other_shape_out"][e["other_team_shape"]] += 1
-    elif pos == "other_team":
-        stats["shape_out"][e["analyzed_team_shape"]] += 1
-        stats["block_out"][e["analyzed_team_block"]] += 1
-        stats["other_shape_in"][e["other_team_shape"]] += 1
+        stats["shape_out"][e["analyzed_team_shape"]] += w
+        stats["block_out"][e["analyzed_team_block"]] += w
+        stats["other_shape_in"][e["other_team_shape"]] += w
     if not e.get("ball_zone"):
         return
     x, y = e["ball_zone"]
-    stats["heat_all"][y - 1, x - 1] += 1
+    stats["heat_all"][y - 1, x - 1] += w
     if pos == "analyzed_team":
-        stats["heat_in"][y - 1, x - 1] += 1
+        stats["heat_in"][y - 1, x - 1] += w
         if x >= 5:
-            stats["attack_side"][side_of(y)] += 1
+            stats["attack_side"][side_of(y)] += w
     elif pos == "other_team":
-        stats["heat_out"][y - 1, x - 1] += 1
+        stats["heat_out"][y - 1, x - 1] += w
         if x <= 2:
-            stats["defend_side"][side_of(y)] += 1
+            stats["defend_side"][side_of(y)] += w
 
 
 def _collect_events(game, log):

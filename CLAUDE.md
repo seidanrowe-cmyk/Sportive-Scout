@@ -44,6 +44,7 @@ Sportive-Scout/
   src/
     config.py           # loads games.yaml, video time <-> half / game minute
     extract.py          # Pass 1 (every 4s) + Pass 2 (every 1s around goals/shots)
+    frame_filter.py     # drops close-ups/replays, thins quiet play (fewer images)
     analyzer.py         # analysis interface + log/progress files
     aggregate.py        # logs -> team stats ("profiles")
     visualize.py        # field drawings: formation, heat maps, shot maps, charts
@@ -85,6 +86,8 @@ Sportive-Scout/
      positions are needed, otherwise the formation falls back to a template.
    - Set pieces: `{"type": "set_piece", "subtype": corner|free_kick|throw_in|penalty}`.
 4. `python -m src.analyzer save --game GAME_ID --batch N --input FILE [--pass 2]`.
+   - Some cells stand for more time than others (quiet play is sampled every 8s).
+     The code handles that through `weight` in the manifest; log frames the same way.
 5. After Pass 1, run `python -m src.extract --game GAME_ID --pass 2` and log the key moments.
 
 ## Tests
