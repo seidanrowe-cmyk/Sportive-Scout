@@ -116,3 +116,20 @@ def add_game(entry, games_file=config.GAMES_FILE):
               "# you can still edit it by hand (see CLAUDE.md for every field).\n\n")
     games_file.write_text(header + yaml.safe_dump(data, sort_keys=False, allow_unicode=True))
     return entry["id"]
+
+
+def update_game(game_id, fields, games_file=config.GAMES_FILE):
+    """Change some fields of one saved game (like `focus` or `must_see`).
+
+    Keeps games.yaml.bak like `add_game`. Returns False if the id is unknown.
+    """
+    data = yaml.safe_load(games_file.read_text()) or {}
+    game = next((g for g in data.get("games") or [] if g.get("id") == game_id), None)
+    if game is None:
+        return False
+    shutil.copy(games_file, games_file.with_name(games_file.name + ".bak"))
+    game.update(fields)
+    header = ("# Sportive Scout game info. Edited by the app's \"Add a game\" tab;\n"
+              "# you can still edit it by hand (see CLAUDE.md for every field).\n\n")
+    games_file.write_text(header + yaml.safe_dump(data, sort_keys=False, allow_unicode=True))
+    return True

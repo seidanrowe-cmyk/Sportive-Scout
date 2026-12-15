@@ -69,6 +69,11 @@ def _prepare_game(game):
     game["second_half_start_s"] = parse_time(game.get("second_half_start"))
     for goal in game["goal_times"]:
         goal["seconds"] = parse_time(goal.get("time"))
+    # Coach's choices for Pass 2 close looks (see src/moment_finder.py).
+    game["focus"] = game.get("focus") or ["shots"]
+    game["must_see"] = game.get("must_see") or []
+    game["must_see_s"] = [parse_time(t) for t in game["must_see"] if parse_time(t) is not None]
+    game.setdefault("use_sound", True)
     return game
 
 

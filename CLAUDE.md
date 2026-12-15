@@ -43,7 +43,10 @@ Sportive-Scout/
   sample/               # FAKE demo games (games.yaml committed; logs/reports generated)
   src/
     config.py           # loads games.yaml, video time <-> half / game minute
-    extract.py          # Pass 1 (every 4s) + Pass 2 (every 1s around goals/shots)
+    extract.py          # Pass 1 + Pass 2. --mode regular (every 4s, 2x2 grids) or
+                        #   --mode fast (full games: every 8s, 3x3 grids)
+    moment_finder.py    # picks Pass 2 moments: goals, coach times, focus areas,
+                        #   and in fast mode crowd noise + replays
     frame_filter.py     # drops close-ups/replays, thins quiet play (fewer images)
     analyzer.py         # analysis interface + log/progress files
     aggregate.py        # logs -> team stats ("profiles")
@@ -63,6 +66,9 @@ attacking direction); can still be edited by hand. Saving keeps a games.yaml.bak
 `first_half_end`, `second_half_start` (video times), `final_score`,
 `goal_times` (list of `{time, team, position, how}`), `playoff`,
 `opponent_strength` (weaker/similar/stronger), `notes`.
+Pass 2 choices (optional): `focus` (list of shots, set_pieces, turnovers, pressing,
+counters, crosses_long_balls; default [shots]), `must_see` (video times the coach always
+wants a close look at), `use_sound` (fast mode crowd-noise moments, default true).
 
 ## How to log a batch (the analysis step)
 1. `python -m src.analyzer next --game GAME_ID [--pass 2]` — lists the grids, cell
@@ -91,6 +97,9 @@ attacking direction); can still be edited by hand. Saving keeps a games.yaml.bak
 4. `python -m src.analyzer save --game GAME_ID --batch N --input FILE [--pass 2]`.
    - Some cells stand for more time than others (quiet play is sampled every 8s).
      The code handles that through `weight` in the manifest; log frames the same way.
+   - Fast-mode grids are 3x3 (9 cells, smaller). Log every cell the same way; if the
+     ball is too small to place, leave `ball_screen` out and lower `confidence`.
+     Never guess a shirt number you can't read.
 5. After Pass 1, run `python -m src.extract --game GAME_ID --pass 2` and log the key moments.
 
 ## Tests
@@ -99,7 +108,10 @@ coordinate flips, event teams, formation drawing). Run them after every change.
 
 ## Build status
 All stages built (extraction, logging, stats, insights, reports, interface).
-Next: test on real pro film — 5-minute extraction + logging test, user compares to film.
+Two versions: regular and fast (`--mode fast`: ~80-120 images per game instead of ~500).
+Pass 2 moments don't depend on crowd noise: coach focus areas, coach times and replays too.
+Next: test on real pro film — 5-minute extraction + logging test, user compares to film;
+then one full game in fast mode, checking the sound-based key moments against the film.
 
 ## Ground rules
 - Never invent things that can't be seen. If unsure, say so and lower confidence.
