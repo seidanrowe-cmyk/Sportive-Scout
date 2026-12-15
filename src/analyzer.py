@@ -21,11 +21,24 @@ What the analyzer writes per frame (screen coordinates, as seen in the image):
                            "outcome": "on_target", "position": "ST",
                            "build_up": "wide"}],
       "players": ["10"],
+      "analyzed_team_positions": [           # optional: where each player stands,
+          {"pos": "LB", "xy_screen": [30, 20]},  #   0-100 on screen, position label only
+          {"pos": "CB", "xy_screen": [25, 40]}],
+      "other_team_positions": [...],         # optional, same format
       "confidence": 0.6,
       "note": "..."
     }
 The code flips screen positions into "relative to the analyzed team" so that
-zone 6 / x=100 is always the end they attack, in both halves.
+zone 6 / x=100 is always the end they attack, in both halves. Player positions
+are stored relative to THEIR OWN team (x=100 = the goal that team attacks), so
+both teams' formations can be drawn the same way.
+
+Which team an event belongs to, when `team` is left out:
+  - turnover: there is no safe guess (the frame often shows the team that WON
+    the ball in possession), so `team` is required and saving stops without it.
+  - press, tackle, interception, clearance, block, foul: the team WITHOUT the ball.
+  - everything else (shot, cross, long_ball, counter, ...): the team with the ball.
+  - if possession is contested or a dead ball, the team stays unknown (None).
 
 Usage:
     python -m src.analyzer status --game GAME_ID
@@ -42,6 +55,12 @@ VIEWS = {"wide", "close", "replay", "other"}
 POSSESSION = {"analyzed_team", "other_team", "contested", "dead_ball"}
 BLOCKS = {"low", "mid", "high"}
 TEAMS = {"analyzed_team", "other_team"}
+OTHER = {"analyzed_team": "other_team", "other_team": "analyzed_team"}
+
+# Events done by the team that does NOT have the ball.
+DEFENDING_EVENTS = {"press", "tackle", "interception", "clearance", "block", "foul"}
+# Events where the frame's possession does not tell us the team: must be given.
+TEAM_REQUIRED = {"turnover"}
 
 
 # ---------- the interface ----------
@@ -81,6 +100,21 @@ def to_relative_xy(x, y, direction):
     return [100 - x, 100 - y]
 
 
+def guess_event_team(event_type, possession):
+    """Best guess for which team did an event when the log left `team` out.
+
+    Returns "analyzed_team", "other_team" or None (unknown).
+    Raises ValueError for events that cannot be guessed (see module docstring).
+    """
+    if event_type in TEAM_REQUIRED:
+        raise ValueError(f'"{event_type}" needs a "team" (the team that LOST the ball)')
+    if possession not in TEAMS:
+        return None
+    if event_type in DEFENDING_EVENTS:
+        return OTHER[possession]
+    return possession
+
+
 def normalize_event(event, possession, direction):
     """Events can be plain strings ("press") or dicts; always return a dict."""
     if isinstance(event, str):
@@ -88,10 +122,29 @@ def normalize_event(event, possession, direction):
     event = dict(event)
     event["type"] = event["type"].strip().lower()
     if event.get("team") not in TEAMS:
-        event["team"] = possession if possession in TEAMS else None
+        event["team"] = guess_event_team(event["type"], possession)
     if event.get("xy_screen"):
         event["xy"] = to_relative_xy(*event.pop("xy_screen"), direction)
     return event
+
+
+def normalize_positions(raw_positions, direction, ts):
+    """[{"pos", "xy_screen"}] -> [{"pos", "xy"}] relative to that player's team.
+
+    `direction` is the screen side THIS team attacks. Labels are upper-cased;
+    entries without a label or a valid 0-100 spot raise a clear error.
+    """
+    out = []
+    for p in raw_positions or []:
+        label = str(p.get("pos", "")).strip().upper()
+        xy = p.get("xy_screen")
+        if not label or not xy or len(xy) != 2:
+            raise ValueError(f'{ts}: each player position needs "pos" and "xy_screen" [x, y]')
+        x, y = (float(v) for v in xy)
+        if not (0 <= x <= 100 and 0 <= y <= 100):
+            raise ValueError(f"{ts}: xy_screen values must be 0-100")
+        out.append({"pos": label, "xy": to_relative_xy(x, y, direction)})
+    return out
 
 
 def normalize_entry(raw, game, pass_no, batch_no, cells_by_time):
@@ -109,6 +162,12 @@ def normalize_entry(raw, game, pass_no, batch_no, cells_by_time):
     if possession not in POSSESSION:
         raise ValueError(f"{ts}: possession must be one of {sorted(POSSESSION)}")
 
+    try:
+        events = [normalize_event(e, possession, direction) for e in raw.get("events", [])]
+    except ValueError as err:
+        raise ValueError(f"{ts}: {err}") from None
+    other_direction = "left" if direction == "right" else "right"
+
     zone = None
     if raw.get("ball_screen"):
         col, row = raw["ball_screen"]
@@ -122,6 +181,10 @@ def normalize_entry(raw, game, pass_no, batch_no, cells_by_time):
         "video_seconds": cell["video_seconds"],
         "half": cell["half"],
         "game_minute": cell["game_minute"],
+        # Set by the frame filter: how many 4s frames this one stands for, and how
+        # much video time it covers (older manifests don't have these).
+        "weight": cell.get("weight", 1),
+        "covers_seconds": cell.get("covers_seconds"),
         "source": f"pass{pass_no}",
         "batch": batch_no,
         "view": view,
@@ -132,8 +195,12 @@ def normalize_entry(raw, game, pass_no, batch_no, cells_by_time):
         "analyzed_team_block": _block(raw.get("analyzed_team_block")),
         "other_team_shape": raw.get("other_team_shape"),
         "other_team_block": _block(raw.get("other_team_block")),
-        "events": [normalize_event(e, possession, direction) for e in raw.get("events", [])],
+        "events": events,
         "players": [str(p) for p in raw.get("players", [])],
+        "analyzed_team_positions": normalize_positions(
+            raw.get("analyzed_team_positions"), direction, ts),
+        "other_team_positions": normalize_positions(
+            raw.get("other_team_positions"), other_direction, ts),
         "confidence": max(0.0, min(1.0, float(raw.get("confidence", 0.5)))),
         "note": raw.get("note", ""),
     }

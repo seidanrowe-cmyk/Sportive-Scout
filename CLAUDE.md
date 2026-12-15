@@ -44,15 +44,19 @@ Sportive-Scout/
   src/
     config.py           # loads games.yaml, video time <-> half / game minute
     extract.py          # Pass 1 (every 4s) + Pass 2 (every 1s around goals/shots)
+    frame_filter.py     # drops close-ups/replays, thins quiet play (fewer images)
     analyzer.py         # analysis interface + log/progress files
     aggregate.py        # logs -> team stats ("profiles")
     visualize.py        # field drawings: formation, heat maps, shot maps, charts
     insights.py         # strengths, weaknesses, counters, game plan matching
     report.py           # markdown reports + PNGs
     sample_data.py      # generates the fake demo logs
+    games_store.py      # "Add a game" form -> games.yaml entry + film upload
 ```
 
 ## games.yaml
+Usually written by the app's "Add a game" screen (film upload, team names, kit colors,
+attacking direction); can still be edited by hand. Saving keeps a games.yaml.bak copy.
 `matchup: {our_team, opponent}` = the game being prepared for. Then one entry per video:
 `id`, `file`, `team_analyzed` (us/opponent), `analyzed_team_name`, `other_team_name`,
 `kit_colors`, `attacking_direction` (screen side in the 1st half), `kickoff_time`,
@@ -73,10 +77,25 @@ Sportive-Scout/
    - Log each event ONCE, on the frame where it happens.
    - Shots: `{"type": "shot", "team", "outcome": goal|on_target|off_target|blocked,
      "position", "build_up": wide|central|counter|set_piece|long_ball|press}`.
-   - Turnovers: `team` = the team that LOST the ball.
+   - Turnovers: `team` = the team that LOST the ball. Required: saving stops if it is
+     missing, because the frame often already shows the other team on the ball.
+   - If `team` is left out of other events: press / tackle / interception / clearance /
+     block / foul go to the team WITHOUT the ball; everything else to the team with it.
+   - Optional player positions (for real formation drawings): on some wide frames
+     (about 1 in 5 is enough), add `analyzed_team_positions` (and optionally
+     `other_team_positions`) = list of `{"pos": "LB", "xy_screen": [x, y]}`, 0-100 on
+     screen. Use LCB/RCB style labels when you can; repeated labels are numbered from
+     the team's left. Each position needs 3+ frames before it is drawn, and 6+ drawn
+     positions are needed, otherwise the formation falls back to a template.
    - Set pieces: `{"type": "set_piece", "subtype": corner|free_kick|throw_in|penalty}`.
 4. `python -m src.analyzer save --game GAME_ID --batch N --input FILE [--pass 2]`.
+   - Some cells stand for more time than others (quiet play is sampled every 8s).
+     The code handles that through `weight` in the manifest; log frames the same way.
 5. After Pass 1, run `python -m src.extract --game GAME_ID --pass 2` and log the key moments.
+
+## Tests
+`python -m pytest` runs the automated tests in `tests/` (stats, game-plan rules,
+coordinate flips, event teams, formation drawing). Run them after every change.
 
 ## Build status
 All stages built (extraction, logging, stats, insights, reports, interface).

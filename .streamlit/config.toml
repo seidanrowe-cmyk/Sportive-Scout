@@ -7,3 +7,7 @@ textColor = "#0b0b0b"
 
 [browser]
 gatherUsageStats = false
+
+[server]
+# Game film is big. Allow uploads up to 4 GB (Streamlit's default is 200 MB).
+maxUploadSize = 4096

@@ -5,10 +5,15 @@ Pass 1: one frame every 4 seconds for the whole game, combined into 2x2 grids,
 Pass 2: one frame every second around key moments (goals from games.yaml and
         shots found in Pass 1), so shots and goals can be read accurately.
 
+Before grids are built, src/frame_filter.py drops close-ups/replays (both passes)
+and thins out quiet play (Pass 1 only), so Claude looks at fewer images.
+Use --no-filter to keep every frame.
+
 Usage:
     python -m src.extract --game GAME_ID               # Pass 1, full game
     python -m src.extract --game GAME_ID --minutes 5   # Pass 1, first 5 min
     python -m src.extract --game GAME_ID --pass 2      # Pass 2 key moments
+    python -m src.extract --game GAME_ID --no-filter   # keep every frame
 """
 import argparse
 import json
@@ -17,7 +22,7 @@ import subprocess
 
 from PIL import Image, ImageDraw, ImageFont
 
-from src import config
+from src import config, frame_filter
 
 PASS1_INTERVAL = 4      # seconds between frames
 PASS2_INTERVAL = 1
@@ -46,6 +51,7 @@ def extract_segment(video, start, duration, interval, out_dir, prefix):
     """Pull one frame every `interval` seconds from [start, start+duration).
 
     Returns a list of (image_path, video_seconds).
+    (Times assume the video has a frame at least every `interval` seconds.)
     """
     out_dir.mkdir(parents=True, exist_ok=True)
     pattern = out_dir / f"{prefix}_%05d.jpg"
@@ -84,16 +90,19 @@ def cell_label(game, video_s):
 
 
 def build_grid(frames, game, out_path):
-    """Combine up to 4 frames into one 2x2 image, each labeled with its time."""
-    images = [Image.open(path) for path, _ in frames]
+    """Combine up to 4 frames into one 2x2 image, each labeled with its time.
+
+    `frames` is a list of dicts with at least "path" and "seconds".
+    """
+    images = [Image.open(f["path"]) for f in frames]
     w, h = images[0].size
     grid = Image.new("RGB", (w * 2, h * 2), "black")
     draw = ImageDraw.Draw(grid)
     font = _font(28)
-    for i, (img, (_, video_s)) in enumerate(zip(images, frames)):
+    for i, (img, frame) in enumerate(zip(images, frames)):
         x, y = (i % 2) * w, (i // 2) * h
         grid.paste(img, (x, y))
-        label = cell_label(game, video_s)
+        label = cell_label(game, frame["seconds"])
         box = draw.textbbox((x + 8, y + 8), label, font=font)
         draw.rectangle((box[0] - 6, box[1] - 4, box[2] + 6, box[3] + 4), fill="black")
         draw.text((x + 8, y + 8), label, fill="yellow", font=font)
@@ -117,20 +126,23 @@ def build_batches(frames, game, pass_dir, batch_names=None):
             build_grid(grid_frames, game, grid_path)
             entries.append({
                 "grid": str(grid_path.relative_to(config.ROOT)),
-                "cells": [_cell_info(game, CELL_NAMES[i], s)
-                          for i, (_, s) in enumerate(grid_frames)],
+                "cells": [_cell_info(game, CELL_NAMES[i], f)
+                          for i, f in enumerate(grid_frames)],
             })
         batches.append({"batch": batch_no, "grids": entries})
     return batches
 
 
-def _cell_info(game, cell, video_s):
+def _cell_info(game, cell, frame):
+    video_s = frame["seconds"]
     return {
         "cell": cell,
         "timestamp": config.format_time(video_s),
         "video_seconds": round(video_s, 1),
         "half": config.half_for(game, video_s),
         "game_minute": round(config.game_minute(game, video_s), 1),
+        "weight": frame.get("weight", 1),
+        "covers_seconds": frame.get("covers_seconds"),
     }
 
 
@@ -149,16 +161,25 @@ def pass1_segments(game, duration, minutes=None):
     return segments
 
 
-def run_pass1(game, minutes=None):
+def run_pass1(game, minutes=None, use_filter=True):
     video = config.FILM_DIR / game["file"]
     pass_dir = _fresh_dir(game, "pass1")
     raw_dir = pass_dir / "raw"
-    frames = []
+    n_total, kept, skipped = 0, [], []
     for i, (start, length) in enumerate(pass1_segments(game, video_duration(video), minutes)):
-        frames += extract_segment(video, start, length, PASS1_INTERVAL, raw_dir, f"seg{i + 1}")
-    batches = build_batches(frames, game, pass_dir)
-    _write_manifest(game, pass_dir, 1, PASS1_INTERVAL, batches, minutes=minutes)
-    print(f"Pass 1: {len(frames)} frames -> "
+        raw = extract_segment(video, start, length, PASS1_INTERVAL, raw_dir, f"seg{i + 1}")
+        n_total += len(raw)
+        # Filter each half on its own so no frame "covers" the halftime break.
+        k, s = frame_filter.select_frames(raw, PASS1_INTERVAL,
+                                          skip_cutaways=use_filter, thin_quiet=use_filter)
+        kept += k
+        skipped += s
+    batches = build_batches(kept, game, pass_dir)
+    _write_manifest(game, pass_dir, 1, PASS1_INTERVAL, batches, minutes=minutes,
+                    filter_info=_filter_info(use_filter, n_total, kept, skipped))
+    _save_skipped_preview(skipped, game, pass_dir)
+    print(frame_filter.summary(n_total, kept, skipped))
+    print(f"Pass 1: {len(kept)} frames -> "
           f"{sum(len(b['grids']) for b in batches)} grids in {len(batches)} batches")
 
 
@@ -182,19 +203,30 @@ def key_moments(game):
     return [(group[0] - PASS2_BEFORE, group[-1] + PASS2_AFTER) for group in merged]
 
 
-def run_pass2(game):
+def run_pass2(game, use_filter=True):
     video = config.FILM_DIR / game["file"]
     pass_dir = _fresh_dir(game, "pass2")
-    batches = []
+    batches, n_total, all_kept, all_skipped = [], 0, [], []
     for i, (start, end) in enumerate(key_moments(game), start=1):
         start = max(0.0, start)
-        frames = extract_segment(video, start, end - start, PASS2_INTERVAL,
-                                 pass_dir / "raw", f"moment{i:03d}")
+        raw = extract_segment(video, start, end - start, PASS2_INTERVAL,
+                              pass_dir / "raw", f"moment{i:03d}")
+        n_total += len(raw)
+        # Pass 2 needs every second of live play, so only close-ups/replays go.
+        frames, skipped = frame_filter.select_frames(raw, PASS2_INTERVAL,
+                                                     skip_cutaways=use_filter, thin_quiet=False)
+        all_kept += frames
+        all_skipped += skipped
+        if not frames:
+            continue
         moment_batches = build_batches(frames, game, pass_dir / f"moment_{i:03d}")
         grids = [g for b in moment_batches for g in b["grids"]]
         batches.append({"batch": i, "window": [config.format_time(start),
                                                config.format_time(end)], "grids": grids})
-    _write_manifest(game, pass_dir, 2, PASS2_INTERVAL, batches)
+    _write_manifest(game, pass_dir, 2, PASS2_INTERVAL, batches,
+                    filter_info=_filter_info(use_filter, n_total, all_kept, all_skipped))
+    _save_skipped_preview(all_skipped, game, pass_dir)
+    print(frame_filter.summary(n_total, all_kept, all_skipped))
     print(f"Pass 2: {len(batches)} key moments, "
           f"{sum(len(b['grids']) for b in batches)} grids")
 
@@ -210,10 +242,48 @@ def _fresh_dir(game, name):
     return path
 
 
-def _write_manifest(game, pass_dir, pass_no, interval, batches, minutes=None):
+def _write_manifest(game, pass_dir, pass_no, interval, batches, minutes=None,
+                    filter_info=None):
     manifest = {"game": game["id"], "pass": pass_no, "interval_seconds": interval,
-                "minutes_limit": minutes, "batches": batches}
+                "minutes_limit": minutes, "filter": filter_info, "batches": batches}
     (pass_dir / "manifest.json").write_text(json.dumps(manifest, indent=2))
+
+
+def _filter_info(used, n_total, kept, skipped):
+    """What the frame filter did, saved in the manifest so it can be checked later."""
+    return {
+        "used": used,
+        "frames_extracted": n_total,
+        "frames_kept": len(kept),
+        "skipped": [{"timestamp": config.format_time(s["seconds"]), "reason": s["reason"]}
+                    for s in skipped],
+    }
+
+
+def _save_skipped_preview(skipped, game, pass_dir, max_frames=48):
+    """A contact sheet of skipped frames (skipped_preview.jpg), for YOU to check.
+
+    Only you look at this, not Claude, so it costs no usage. If you see a wide
+    shot of live play in it, the filter is too strict (see frame_filter.py).
+    """
+    if not skipped:
+        return
+    step = max(1, len(skipped) // max_frames)    # spread picks over the whole game
+    picks = skipped[::step][:max_frames]
+    thumb_w, cols = 256, 6
+    first = Image.open(picks[0]["path"])
+    thumb_h = int(first.height * thumb_w / first.width)
+    rows = (len(picks) + cols - 1) // cols
+    sheet = Image.new("RGB", (thumb_w * cols, thumb_h * rows), "black")
+    draw = ImageDraw.Draw(sheet)
+    font = _font(16)
+    for i, s in enumerate(picks):
+        x, y = (i % cols) * thumb_w, (i // cols) * thumb_h
+        sheet.paste(Image.open(s["path"]).resize((thumb_w, thumb_h)), (x, y))
+        label = f"{config.format_time(s['seconds'])} {s['reason']}"
+        draw.rectangle((x, y, x + 8 + 9 * len(label), y + 22), fill="black")
+        draw.text((x + 4, y + 2), label, fill="yellow", font=font)
+    sheet.save(pass_dir / "skipped_preview.jpg", quality=80)
 
 
 def main():
@@ -221,15 +291,17 @@ def main():
     parser.add_argument("--game", required=True, help="game id from games.yaml")
     parser.add_argument("--pass", dest="pass_no", type=int, default=1, choices=[1, 2])
     parser.add_argument("--minutes", type=float, help="only the first N minutes (Pass 1)")
+    parser.add_argument("--no-filter", action="store_true",
+                        help="keep every frame (no close-up/replay or quiet-play skipping)")
     parser.add_argument("--config", default=str(config.GAMES_FILE))
     args = parser.parse_args()
     game = config.get_game(config.load_config(args.config), args.game)
     if not (config.FILM_DIR / game["file"]).exists():
         raise SystemExit(f"Video not found: film/{game['file']}")
     if args.pass_no == 1:
-        run_pass1(game, args.minutes)
+        run_pass1(game, args.minutes, use_filter=not args.no_filter)
     else:
-        run_pass2(game)
+        run_pass2(game, use_filter=not args.no_filter)
 
 
 if __name__ == "__main__":

@@ -9,6 +9,7 @@ import json
 import random
 
 from src import config
+from src.visualize import formation_positions
 
 FRAME_STEP = 4
 HALF_FRAMES = 45 * 60 // FRAME_STEP
@@ -26,6 +27,9 @@ PERSONALITIES = {
         "shooters": ["ST", "ST", "RW", "LW", "CM", "AM"],
         "build_ups": ["wide", "wide", "central", "press", "set_piece"],
         "numbers": ["9", "7", "10", "8", "11", "4", "5"],
+        # how far (0-100) a position drifts from the template, with / without the ball
+        "drift_in": {"LB": (14, 0), "RB": (18, 4)},
+        "drift_out": {"RM": (-4, 0)},
     },
     "sample_northgate_vs_hillcrest": {
         "possession": 0.46,
@@ -39,6 +43,8 @@ PERSONALITIES = {
         "shooters": ["ST", "LW", "LW", "AM", "RW", "DM"],
         "build_ups": ["wide", "wide", "counter", "counter", "long_ball"],
         "numbers": ["11", "9", "10", "14", "6", "3", "2"],
+        "drift_in": {"LW": (6, -6), "ST": (4, 0)},
+        "drift_out": {"LM": (-6, 0), "ST": (-6, 0)},
     },
 }
 
@@ -53,8 +59,12 @@ def ensure(force=False):
             path.write_text(json.dumps(generate(game), indent=1))
 
 
+POSITION_EVERY = 5     # fake player positions on every 5th frame (a real log would skip some too)
+
+
 def generate(game):
     rng = random.Random(game["id"])
+    pos_rng = random.Random(game["id"] + "/positions")   # separate, so other fake stats stay the same
     traits = PERSONALITIES[game["id"]]
     goals = {_snap(game, g["seconds"]): g for g in game["goal_times"]}
     log, has_ball = [], rng.random() < traits["possession"]
@@ -64,8 +74,26 @@ def generate(game):
             # possession changes now and then, leaning toward the team's share
             if rng.random() < 0.12:
                 has_ball = rng.random() < traits["possession"]
-            log.append(_frame(game, traits, rng, t, has_ball, goals.get(t)))
+            frame = _frame(game, traits, rng, t, has_ball, goals.get(t))
+            if i % POSITION_EVERY == 0 and frame["view"] == "wide":
+                frame["analyzed_team_positions"] = _positions(traits, pos_rng, frame)
+            log.append(frame)
     return log
+
+
+def _positions(traits, rng, frame):
+    """Fake player spots: the template shape, plus the team's habits, plus noise."""
+    has_ball = frame["possession"] == "analyzed_team"
+    shape = frame["analyzed_team_shape"]
+    block = frame["analyzed_team_block"]
+    drift = traits["drift_in"] if has_ball else traits["drift_out"]
+    out = []
+    for x, y, label in formation_positions(shape, block):
+        dx, dy = drift.get(label, (0, 0))
+        out.append({"pos": label,
+                    "xy": [round(min(99, max(1, x + dx + rng.gauss(0, 4))), 1),
+                           round(min(99, max(1, y + dy + rng.gauss(0, 4))), 1)]})
+    return out
 
 
 def _snap(game, seconds):
