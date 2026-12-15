@@ -60,3 +60,13 @@ def test_save_upload_never_overwrites(tmp_path):
     assert first == "my_game.mp4" and second == "my_game_2.mp4"
     assert (tmp_path / first).read_bytes() == b"one"
     assert games_store.list_videos(tmp_path)[0] in {first, second}
+
+
+def test_update_game_saves_close_look_choices(tmp_path):
+    games_file = tmp_path / "games.yaml"
+    games_store.add_game(games_store.build_entry(form()), games_file)
+    assert games_store.update_game("lions_vs_eagles",
+                                   {"focus": ["turnovers"], "must_see": ["12:30"]}, games_file)
+    game = config.get_game(config.load_config(games_file), "lions_vs_eagles")
+    assert game["focus"] == ["turnovers"] and game["must_see_s"] == [750.0]
+    assert not games_store.update_game("nope", {}, games_file)

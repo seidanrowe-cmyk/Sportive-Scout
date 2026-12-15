@@ -1,17 +1,19 @@
 """Frame extraction and grid building.
 
-Two modes (pick with --mode, default "standard"):
+Two modes (pick with --mode, default "regular"):
 
-standard  Pass 1: one frame every 4 seconds, 2x2 grids (4 frames per image).
-          Pass 2: one frame every second around goals (games.yaml) and shots
-          found in Pass 1, so shots and goals can be read accurately.
-fast      For full games on a Pro plan: about 4x fewer images for Claude.
+regular   Pass 1: one frame every 4 seconds, 2x2 grids (4 frames per image).
+          Pass 2: one frame every second around key moments.
+fast      For full games on a Pro plan: about 4-6x fewer images for Claude.
           Pass 1: one frame every 8 seconds, 3x3 grids (9 frames per image).
           Pass 2: one frame every 2 seconds, one 3x3 grid per key moment.
-          Key moments also come from the game's SOUND (crowd roars, see
-          src/moment_finder.py), so shots Pass 1 missed still get a close look.
           Trade-off: the ball and shirt numbers are smaller in each cell, and
           short events between frames are easier to miss.
+
+Both modes look at the whole game in Pass 1. Which moments get a Pass 2 close
+look is decided in src/moment_finder.py: goals, the coach's own times
+(`must_see`), logged events in the coach's focus areas (`focus`), and in fast
+mode also crowd-noise spikes and replays.
 
 Before grids are built, src/frame_filter.py drops close-ups/replays (both passes)
 and thins out quiet play (Pass 1 only), so Claude looks at fewer images.
@@ -36,7 +38,7 @@ from src import config, frame_filter, moment_finder
 
 # Settings per mode (see the module docstring).
 MODES = {
-    "standard": {
+    "regular": {
         "pass1_interval": 4,     # seconds between Pass 1 frames
         "pass2_interval": 1,     # seconds between Pass 2 frames
         "pass2_before": 15,      # seconds of film before a key moment
@@ -44,7 +46,7 @@ MODES = {
         "grid_cols": 2,          # 2x2 = 4 frames per grid image
         "frame_width": 768,      # pixels per frame
         "grids_per_batch": 25,
-        "sound_moments": False,  # add loud moments to Pass 2?
+        "fast_sources": False,   # add sound + replay moments to Pass 2?
     },
     "fast": {
         "pass1_interval": 8,
@@ -54,16 +56,17 @@ MODES = {
         "grid_cols": 3,          # 3x3 = 9 frames per grid image
         "frame_width": 528,      # 3 x 528 = 1584 px, about the most Claude reads
         "grids_per_batch": 10,
-        "sound_moments": True,
+        "fast_sources": True,
     },
 }
-DEFAULT_MODE = "standard"
+DEFAULT_MODE = "regular"
+MODE_ALIASES = {"standard": "regular"}   # older manifests used "standard"
 MERGE_GAP = 20          # key moments closer than this share one window
 
-# Kept for older code: the standard mode's numbers.
-PASS1_INTERVAL = MODES["standard"]["pass1_interval"]
-PASS2_INTERVAL = MODES["standard"]["pass2_interval"]
-FRAME_WIDTH = MODES["standard"]["frame_width"]
+# Kept for older code: the regular mode's numbers.
+PASS1_INTERVAL = MODES["regular"]["pass1_interval"]
+PASS2_INTERVAL = MODES["regular"]["pass2_interval"]
+FRAME_WIDTH = MODES["regular"]["frame_width"]
 GRID_SIZE = 4
 
 ROW_NAMES = {2: ["top", "bottom"], 3: ["top", "middle", "bottom"]}
@@ -235,38 +238,33 @@ def run_pass1(game, minutes=None, use_filter=True, mode=DEFAULT_MODE):
 
 # ---------- Pass 2 ----------
 
-def key_moments(game, mode=DEFAULT_MODE, sound_moments=None):
-    """Video windows worth a closer look, as (start, end) pairs.
+def key_moments(game, mode=DEFAULT_MODE, moments=None, notes=None):
+    """Video windows worth a closer look: list of {"start", "end", "why"}.
 
-    Goals from games.yaml + shots logged in Pass 1, and in fast mode also the
-    loudest moments of the game's sound (`sound_moments`, from moment_finder).
+    `moments` (from moment_finder.all_moments) can be passed in; otherwise it
+    is worked out here. Moments closer than MERGE_GAP share one window, and
+    "why" lists every reason the window was picked (goal, coach, shot, sound...).
     """
     settings = MODES[mode]
-    times = [g["seconds"] for g in game["goal_times"] if g.get("seconds") is not None]
-    if sound_moments is None and settings["sound_moments"]:
-        sound_moments = moment_finder.find_moments(game)
-    times += [m["seconds"] for m in sound_moments or []]
-    log_path = config.LOGS_DIR / f"{game['id']}.json"
-    if log_path.exists():
-        for entry in json.loads(log_path.read_text()):
-            if entry.get("source") == "pass1" and any(
-                    e["type"] in ("shot", "goal") for e in entry.get("events", [])):
-                times.append(entry["video_seconds"])
+    if moments is None:
+        moments = moment_finder.all_moments(game, settings["fast_sources"], notes=notes)
     merged = []
-    for t in sorted(times):
-        if merged and t - merged[-1][-1] <= MERGE_GAP:
-            merged[-1].append(t)
+    for m in sorted(moments, key=lambda m: m["seconds"]):
+        if merged and m["seconds"] - merged[-1][-1]["seconds"] <= MERGE_GAP:
+            merged[-1].append(m)
         else:
-            merged.append([t])
+            merged.append([m])
     before, after = settings["pass2_before"], settings["pass2_after"]
-    return [(group[0] - before, group[-1] + after) for group in merged]
+    return [{"start": group[0]["seconds"] - before, "end": group[-1]["seconds"] + after,
+             "why": sorted({m["why"] for m in group})} for group in merged]
 
 
 def pass1_mode(game):
     """The mode Pass 1 was run in (so Pass 2 can match it)."""
     path = config.FRAMES_DIR / game["id"] / "pass1" / "manifest.json"
     if path.exists():
-        return json.loads(path.read_text()).get("mode", DEFAULT_MODE)
+        mode = json.loads(path.read_text()).get("mode", DEFAULT_MODE)
+        return MODE_ALIASES.get(mode, mode)
     return DEFAULT_MODE
 
 
@@ -276,9 +274,12 @@ def run_pass2(game, use_filter=True, mode=None):
     interval = settings["pass2_interval"]
     video = config.FILM_DIR / game["file"]
     pass_dir = _fresh_dir(game, "pass2")
-    batches, n_total, all_kept, all_skipped = [], 0, [], []
-    for i, (start, end) in enumerate(key_moments(game, mode), start=1):
-        start = max(0.0, start)
+    batches, n_total, all_kept, all_skipped, notes = [], 0, [], [], []
+    windows = key_moments(game, mode, notes=notes)
+    for note in notes:
+        print(note)
+    for i, window in enumerate(windows, start=1):
+        start, end = max(0.0, window["start"]), window["end"]
         raw = extract_segment(video, start, end - start, interval,
                               pass_dir / "raw", f"moment{i:03d}", settings["frame_width"])
         n_total += len(raw)
@@ -292,7 +293,8 @@ def run_pass2(game, use_filter=True, mode=None):
         moment_batches = build_batches(frames, game, pass_dir / f"moment_{i:03d}", mode)
         grids = [g for b in moment_batches for g in b["grids"]]
         batches.append({"batch": i, "window": [config.format_time(start),
-                                               config.format_time(end)], "grids": grids})
+                                               config.format_time(end)],
+                        "why": window["why"], "grids": grids})
     _write_manifest(game, pass_dir, 2, interval, batches,
                     filter_info=_filter_info(use_filter, n_total, all_kept, all_skipped),
                     mode=mode)
@@ -300,6 +302,16 @@ def run_pass2(game, use_filter=True, mode=None):
     print(frame_filter.summary(n_total, all_kept, all_skipped))
     print(f"Pass 2 ({mode} mode): {len(batches)} key moments, "
           f"{sum(len(b['grids']) for b in batches)} grid images for Claude")
+    print("Why they were picked: " + _why_summary(batches))
+
+
+def _why_summary(batches):
+    """ "shot x4, sound x6, coach x2" """
+    counts = {}
+    for b in batches:
+        for why in b["why"]:
+            counts[why] = counts.get(why, 0) + 1
+    return ", ".join(f"{k} x{v}" for k, v in sorted(counts.items())) or "nothing"
 
 
 # ---------- shared ----------
@@ -366,7 +378,7 @@ def main():
     parser.add_argument("--no-filter", action="store_true",
                         help="keep every frame (no close-up/replay or quiet-play skipping)")
     parser.add_argument("--mode", choices=sorted(MODES),
-                        help="standard (default for Pass 1) or fast (full games, ~4x fewer "
+                        help="regular (default for Pass 1) or fast (full games, ~4-6x fewer "
                              "images). Pass 2 uses Pass 1's mode unless you set this.")
     parser.add_argument("--config", default=str(config.GAMES_FILE))
     args = parser.parse_args()

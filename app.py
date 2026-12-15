@@ -368,18 +368,20 @@ def prepare_section():
         st.error(f"Video not found: film/{game['file']}")
         return
     depth = st.radio(
-        "How detailed?",
-        ["Fast: best for full games", "Detailed: every 4 seconds"],
+        "Which version?",
+        ["Fast: best for full games", "Regular: every 4 seconds"],
         key="prep_mode", horizontal=True,
-        help="Fast puts 9 frames in each image and samples every 8 seconds, so Claude "
-             "looks at about 4-6x fewer images. Key moments are found from the crowd noise "
-             "and get a closer look later. Detailed sees more small events but takes "
-             "much longer for a whole game.")
-    mode = "fast" if depth.startswith("Fast") else "standard"
+        help="Both look at the whole game. Fast puts 9 frames in each image and samples "
+             "every 8 seconds, so Claude looks at about 4-6x fewer images. Regular sees "
+             "more small events but takes much longer for a whole game.")
+    mode = "fast" if depth.startswith("Fast") else "regular"
+    choices = close_look_choices(game, mode)
+    st.session_state["prep_choices"] = choices
     c = st.columns(2)
     test = c[0].button("Quick test: first 5 minutes", key="prep_test")
     full = c[1].button("Whole game", key="prep_full")
     if test or full:
+        games_store.update_game(game_id, choices)
         with st.spinner("Pulling frames out of the video. A full game takes a few minutes..."):
             try:
                 extract.run_pass1(game, 5 if test else None, mode=mode)
@@ -394,6 +396,60 @@ def prepare_section():
         st.code(f"log the next batch for {game_id}", language="text")
         st.caption("Claude Code looks at each grid and logs what happens (shots, turnovers, "
                    "shape). The report tabs fill in as batches get logged.")
+    close_look_button(game_id)
+
+
+def close_look_choices(game, mode):
+    """What gets a close look in Pass 2: focus areas, the coach's own times, sound."""
+    st.markdown("**What should get a closer look?**")
+    labels = {"shots": "Shots", "set_pieces": "Set pieces", "turnovers": "Turnovers",
+              "pressing": "Pressing", "counters": "Counter attacks",
+              "crosses_long_balls": "Crosses and long balls"}
+    focus = st.multiselect(
+        "Focus areas", list(labels), default=[f for f in game["focus"] if f in labels],
+        format_func=labels.get, key="prep_focus",
+        help="Every time Claude logs one of these in the first pass, it gets a "
+             "second, slower look. More areas = more images.")
+    must = st.text_input(
+        "Plays you always want looked at (video times, comma separated)",
+        ", ".join(game["must_see"]), placeholder="12:30, 55:10", key="prep_must",
+        help="Any play you care about, even if nobody in the crowd did.")
+    use_sound = True
+    if mode == "fast":
+        use_sound = st.checkbox(
+            "Use crowd noise to find big moments", value=game.get("use_sound", True),
+            key="prep_sound",
+            help="Turn off if the film has music over it. Muted or silent film is "
+                 "detected by itself. Replays are always used in fast mode.")
+    times = [t.strip() for t in must.split(",") if t.strip()]
+    bad = [t for t in times if not _is_time(t)]
+    if bad:
+        st.warning(f"Not a time, will be ignored: {', '.join(bad)}. Use mm:ss.")
+    return {"focus": focus or ["shots"], "must_see": [t for t in times if t not in bad],
+            "use_sound": use_sound}
+
+
+def _is_time(text):
+    try:
+        return config.parse_time(text) is not None
+    except ValueError:
+        return False
+
+
+def close_look_button(game_id):
+    """Pass 2: build the close-look images once the first pass has been logged."""
+    if not (config.FRAMES_DIR / game_id / "pass1" / "manifest.json").exists():
+        return
+    st.caption("After the first pass is logged, build the close looks:")
+    if st.button("Build close looks (pass 2)", key="prep_pass2"):
+        games_store.update_game(game_id, st.session_state.get("prep_choices", {}))
+        game = config.get_game(config.load_config(), game_id)
+        with st.spinner("Finding key moments and pulling frames..."):
+            extract.run_pass2(game)
+        manifest = config.FRAMES_DIR / game_id / "pass2" / "manifest.json"
+        batches = json.loads(manifest.read_text())["batches"]
+        st.success(f"Ready: {len(batches)} key moments.")
+        st.code(f"log the next pass 2 batch for {game_id}", language="text")
 
 # ---------- page ----------
 

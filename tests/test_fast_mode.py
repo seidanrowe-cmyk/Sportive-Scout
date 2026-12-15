@@ -14,7 +14,7 @@ def test_cell_names_for_3x3_grid():
     assert names[0] == "top-left" and names[4] == "center" and names[8] == "bottom-right"
 
 
-def test_standard_cell_names_unchanged():
+def test_regular_cell_names_unchanged():
     assert extract.cell_names(2) == ["top-left", "top-right", "bottom-left", "bottom-right"]
 
 
@@ -60,19 +60,101 @@ def test_quiet_game_finds_nothing():
     assert moment_finder.pick_peaks(moment_finder.spike_scores(loud), max_count=5) == []
 
 
+## ---------- muted sound ----------
+
+def test_no_sound_track_is_a_problem():
+    assert "no sound" in moment_finder.sound_problem(np.zeros(0))
+
+
+def test_muted_sound_is_a_problem():
+    assert "muted" in moment_finder.sound_problem(np.full(600, 3.0))
+
+
+def test_normal_sound_is_fine():
+    assert moment_finder.sound_problem(np.full(600, 900.0)) is None
+
+
+# ---------- replays (no sound needed) ----------
+
+def test_long_cutaway_run_marks_the_play_before_it():
+    # live every 8s, then 24s of close-ups/replays starting at 48s
+    timeline = [(t, False) for t in range(0, 48, 8)]
+    timeline += [(t, True) for t in (48, 56, 64)] + [(72, False), (80, False)]
+    found = moment_finder.replay_moments(timeline, 8, play_seconds=5400)
+    assert found == [{"seconds": 40, "replay_seconds": 24}]
+
+
+def test_short_cutaway_is_not_a_replay():
+    timeline = [(0, False), (8, True), (16, False)]      # one 8s close-up
+    assert moment_finder.replay_moments(timeline, 8, play_seconds=5400) == []
+
+
+# ---------- coach's focus areas and own times ----------
+
+def logged(t, *types):
+    return {"source": "pass1", "video_seconds": t, "events": [{"type": x} for x in types]}
+
+
+def test_default_focus_is_shots_only():
+    log = [logged(100, "shot"), logged(200, "turnover"), logged(300, "press")]
+    found = moment_finder.logged_moments(make_game(), log)
+    assert [m["seconds"] for m in found] == [100]
+
+
+def test_focus_on_turnovers_and_pressing():
+    log = [logged(100, "shot"), logged(200, "turnover"), logged(300, "press")]
+    game = make_game(focus=["turnovers", "pressing"])
+    found = moment_finder.logged_moments(game, log)
+    assert [(m["seconds"], m["event"]) for m in found] == [(200, "turnover"), (300, "press")]
+
+
+def test_coach_times_always_used(tmp_path, monkeypatch):
+    monkeypatch.setattr(moment_finder.config, "LOGS_DIR", tmp_path)
+    game = make_game(must_see=["12:30", "55:10"])
+    found = moment_finder.all_moments(game, fast=False)
+    assert found == [{"seconds": 750.0, "why": "coach"}, {"seconds": 3310.0, "why": "coach"}]
+
+
+def test_sound_off_in_games_yaml_is_respected(tmp_path, monkeypatch):
+    monkeypatch.setattr(moment_finder.config, "LOGS_DIR", tmp_path)
+    monkeypatch.setattr(moment_finder.config, "FRAMES_DIR", tmp_path)
+    monkeypatch.setattr(moment_finder, "sound_moments",
+                        lambda *a, **k: (_ for _ in ()).throw(AssertionError("called")))
+    assert moment_finder.all_moments(make_game(use_sound=False), fast=True) == []
+
+
+def test_muted_film_leaves_a_note(tmp_path, monkeypatch):
+    monkeypatch.setattr(moment_finder.config, "LOGS_DIR", tmp_path)
+    monkeypatch.setattr(moment_finder.config, "FRAMES_DIR", tmp_path)
+    monkeypatch.setattr(moment_finder, "sound_moments", lambda *a, **k: ([], "the sound is muted"))
+    notes = []
+    moment_finder.all_moments(make_game(), fast=True, notes=notes)
+    assert "muted" in notes[0]
+
+
+def test_regular_mode_ignores_sound(tmp_path, monkeypatch):
+    monkeypatch.setattr(moment_finder.config, "LOGS_DIR", tmp_path)
+    monkeypatch.setattr(moment_finder, "sound_moments",
+                        lambda *a, **k: (_ for _ in ()).throw(AssertionError("called")))
+    assert extract.key_moments(make_game(), "regular") == []
+
+
 # ---------- Pass 2 windows ----------
 
-def test_fast_key_moments_include_sound_and_goals(tmp_path, monkeypatch):
-    monkeypatch.setattr(extract.config, "LOGS_DIR", tmp_path)   # no Pass 1 log
-    game = make_game(goal_times=[{"time": "20:00", "team": "analyzed_team"}])
-    windows = extract.key_moments(game, "fast", sound_moments=[{"seconds": 600.0}])
+def test_windows_merge_and_keep_every_reason():
     s = extract.MODES["fast"]
-    assert windows == [(600 - s["pass2_before"], 600 + s["pass2_after"]),
-                       (1200 - s["pass2_before"], 1200 + s["pass2_after"])]
+    moments = [{"seconds": 600.0, "why": "sound"}, {"seconds": 610.0, "why": "shot"},
+               {"seconds": 1200.0, "why": "coach"}]
+    windows = extract.key_moments(make_game(), "fast", moments=moments)
+    assert windows == [
+        {"start": 600 - s["pass2_before"], "end": 610 + s["pass2_after"],
+         "why": ["shot", "sound"]},
+        {"start": 1200 - s["pass2_before"], "end": 1200 + s["pass2_after"], "why": ["coach"]},
+    ]
 
 
-def test_standard_mode_ignores_sound(tmp_path, monkeypatch):
-    monkeypatch.setattr(extract.config, "LOGS_DIR", tmp_path)
-    monkeypatch.setattr(moment_finder, "find_moments",
-                        lambda game: (_ for _ in ()).throw(AssertionError("called")))
-    assert extract.key_moments(make_game(), "standard") == []
+def test_old_standard_manifest_reads_as_regular(tmp_path, monkeypatch):
+    monkeypatch.setattr(extract.config, "FRAMES_DIR", tmp_path)
+    (tmp_path / "g1" / "pass1").mkdir(parents=True)
+    (tmp_path / "g1" / "pass1" / "manifest.json").write_text('{"mode": "standard"}')
+    assert extract.pass1_mode(make_game()) == "regular"
