@@ -367,20 +367,29 @@ def prepare_section():
     if not (config.FILM_DIR / game["file"]).exists():
         st.error(f"Video not found: film/{game['file']}")
         return
+    depth = st.radio(
+        "How detailed?",
+        ["Fast: best for full games", "Detailed: every 4 seconds"],
+        key="prep_mode", horizontal=True,
+        help="Fast puts 9 frames in each image and samples every 8 seconds, so Claude "
+             "looks at about 4-6x fewer images. Key moments are found from the crowd noise "
+             "and get a closer look later. Detailed sees more small events but takes "
+             "much longer for a whole game.")
+    mode = "fast" if depth.startswith("Fast") else "standard"
     c = st.columns(2)
     test = c[0].button("Quick test: first 5 minutes", key="prep_test")
     full = c[1].button("Whole game", key="prep_full")
     if test or full:
         with st.spinner("Pulling frames out of the video. A full game takes a few minutes..."):
             try:
-                extract.run_pass1(game, 5 if test else None)
+                extract.run_pass1(game, 5 if test else None, mode=mode)
             except Exception as err:          # ffmpeg missing, broken video, ...
                 st.error(f"Couldn't read the video: {err}")
                 return
         manifest = config.FRAMES_DIR / game_id / "pass1" / "manifest.json"
         batches = json.loads(manifest.read_text())["batches"]
         grids = sum(len(b["grids"]) for b in batches)
-        st.success(f"Ready: {grids} frame grids in {len(batches)} batches.")
+        st.success(f"Ready: {grids} frame grids in {len(batches)} batches ({mode} mode).")
         st.markdown("**Next:** in Claude Code, say:")
         st.code(f"log the next batch for {game_id}", language="text")
         st.caption("Claude Code looks at each grid and logs what happens (shots, turnovers, "
