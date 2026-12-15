@@ -213,7 +213,7 @@ def pass1_segments(game, duration, minutes=None):
 def run_pass1(game, minutes=None, use_filter=True, mode=DEFAULT_MODE):
     settings = MODES[mode]
     interval = settings["pass1_interval"]
-    video = config.FILM_DIR / game["file"]
+    video = config.video_path(game)
     pass_dir = _fresh_dir(game, "pass1")
     raw_dir = pass_dir / "raw"
     n_total, kept, skipped = 0, [], []
@@ -272,7 +272,7 @@ def run_pass2(game, use_filter=True, mode=None):
     mode = mode or pass1_mode(game)
     settings = MODES[mode]
     interval = settings["pass2_interval"]
-    video = config.FILM_DIR / game["file"]
+    video = config.video_path(game)
     pass_dir = _fresh_dir(game, "pass2")
     batches, n_total, all_kept, all_skipped, notes = [], 0, [], [], []
     windows = key_moments(game, mode, notes=notes)
@@ -383,8 +383,8 @@ def main():
     parser.add_argument("--config", default=str(config.GAMES_FILE))
     args = parser.parse_args()
     game = config.get_game(config.load_config(args.config), args.game)
-    if not (config.FILM_DIR / game["file"]).exists():
-        raise SystemExit(f"Video not found: film/{game['file']}")
+    if not config.video_path(game).exists():
+        raise SystemExit(f"Video not found: {config.video_label(game)}")
     if args.pass_no == 1:
         run_pass1(game, args.minutes, use_filter=not args.no_filter,
                   mode=args.mode or DEFAULT_MODE)
