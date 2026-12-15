@@ -153,10 +153,27 @@ def formation_positions(shape, block=None):
     return spots
 
 
-def formation_map(shape, block, title):
-    """Dots for each position in the team's most common shape."""
-    fig, ax = _figure(title)
+MIN_OBSERVED_SPOTS = 6     # fewer observed positions than this -> fall back to the template
+
+
+def formation_spots(shape, block=None, observed=None):
+    """Spots to draw and where they came from.
+
+    Uses the average logged player positions when there are enough of them
+    (`observed` = [(x, y, label, frames)] from aggregate.average_positions);
+    otherwise places dots from a template of the logged shape string.
+    Returns ([(x, y, label)], "observed" | "template" | None).
+    """
+    if observed and len(observed) >= MIN_OBSERVED_SPOTS:
+        return [(x, y, label) for x, y, label, _ in observed], "observed"
     spots = formation_positions(shape, block)
+    return spots, ("template" if spots else None)
+
+
+def formation_map(shape, block, title, observed=None):
+    """Dots for each position: real average spots if logged, else a template."""
+    fig, ax = _figure(title)
+    spots, source = formation_spots(shape, block, observed)
     if not spots:
         _empty(ax, "No clear formation logged yet")
         return fig
@@ -166,7 +183,12 @@ def formation_map(shape, block, title):
                             linewidth=2, zorder=3))
         ax.text(px, py + 5.2, label, ha="center", va="center", fontsize=9,
                 color=TEXT, fontweight="bold", zorder=4)
-    caption = shape + (f", {block} block" if block else "")
+    caption = (shape or "shape unclear") + (f", {block} block" if block else "")
+    if source == "observed":
+        frames = max(f for *_, f in observed)
+        caption += f" | average logged positions (up to {frames} frames per player)"
+    else:
+        caption += " | template from the logged shape (no player positions logged)"
     ax.text(0, -1.5, caption, color=TEXT_2, fontsize=9)
     return fig
 
@@ -295,9 +317,11 @@ def team_figures(p):
     """All figures for a team profile, keyed by a short name."""
     name = p["team"]
     return {
-        "formation_in": formation_map(p["formation_in"], None, f"{name}: shape with the ball"),
+        "formation_in": formation_map(p["formation_in"], None, f"{name}: shape with the ball",
+                                      observed=p.get("positions_in")),
         "formation_out": formation_map(p["formation_out"], p["block_out_main"],
-                                       f"{name}: shape without the ball"),
+                                       f"{name}: shape without the ball",
+                                       observed=p.get("positions_out")),
         "heat_all": heat_map(p["heat_all"], f"{name}: where the ball is (all frames)"),
         "heat_in": heat_map(p["heat_in"], f"{name}: ball location when they have it"),
         "heat_out": heat_map(p["heat_out"], f"{name}: ball location when opponents have it",

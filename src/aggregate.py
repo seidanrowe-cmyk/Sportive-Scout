@@ -16,6 +16,7 @@ from src.analyzer import load_log
 
 PASS1_INTERVAL = 4          # seconds between Pass 1 frames (see extract.py)
 GOAL_MATCH_WINDOW = 30      # seconds: a logged goal this close to a games.yaml goal is the same goal
+MIN_POSITION_FRAMES = 3     # a position is drawn only if it was seen in at least this many frames
 
 
 def empty_heat():
@@ -32,6 +33,58 @@ def zone_center(zone):
 def side_of(y):
     """Zone row -> "left" / "center" / "right" (from the analyzed team's view)."""
     return "left" if y == 1 else "right" if y == 4 else "center"
+
+
+# ---------- observed player positions ----------
+
+def position_keys(positions):
+    """Give each player in one frame a key that stays the same across frames.
+
+    A label used once keeps its name ("ST"). A label used more than once gets
+    a number, counted from the team's left touchline (smallest y) across:
+    two "CB"s become "CB#1" (left) and "CB#2" (right). Returns [(key, xy)].
+    """
+    by_label = {}
+    for p in positions or []:
+        by_label.setdefault(p["pos"], []).append(p["xy"])
+    keyed = []
+    for label, spots in by_label.items():
+        if len(spots) == 1:
+            keyed.append((label, spots[0]))
+            continue
+        for i, xy in enumerate(sorted(spots, key=lambda s: s[1]), start=1):
+            keyed.append((f"{label}#{i}", xy))
+    return keyed
+
+
+def add_spots(spots, positions):
+    """Add one frame's player positions to a {key: [[x, y], ...]} store."""
+    for key, xy in position_keys(positions):
+        spots.setdefault(key, []).append(list(xy))
+
+
+def merge_spots(stores):
+    """Combine several {key: [[x, y], ...]} stores (e.g. one per game)."""
+    merged = {}
+    for store in stores:
+        for key, xys in store.items():
+            merged.setdefault(key, []).extend(xys)
+    return merged
+
+
+def average_positions(spots, min_frames=MIN_POSITION_FRAMES):
+    """{key: [[x, y], ...]} -> [(x, y, label, frames)], average spot per position.
+
+    Positions seen in fewer than `min_frames` frames are left out, because one
+    or two sightings say little about where a player usually stands.
+    """
+    out = []
+    for key, xys in spots.items():
+        if len(xys) < min_frames:
+            continue
+        x, y = np.mean(xys, axis=0)
+        out.append((float(x), float(y), key.split("#")[0], len(xys)))
+    return sorted(out, key=lambda s: (s[0], s[1]))
 
 
 # ---------- one game ----------
@@ -61,6 +114,8 @@ def game_stats(game, logs_dir=config.LOGS_DIR):
         "defend_side": Counter(),       # where opponents have the ball in their defensive third
         "events": [],
         "players": Counter(),
+        "spots_in": {},                 # position key -> list of [x, y] (with the ball)
+        "spots_out": {},                # position key -> list of [x, y] (without the ball)
     }
     for e in wide:
         _add_frame(stats, e)
@@ -73,6 +128,10 @@ def _add_frame(stats, e):
     """Add one wide-view frame to heat maps, shapes and sides."""
     stats["players"].update(e.get("players", []))
     pos = e["possession"]
+    if pos == "analyzed_team":
+        add_spots(stats["spots_in"], e.get("analyzed_team_positions"))
+    elif pos == "other_team":
+        add_spots(stats["spots_out"], e.get("analyzed_team_positions"))
     if pos == "analyzed_team":
         stats["shape_in"][e["analyzed_team_shape"]] += 1
         stats["block_in"][e["analyzed_team_block"]] += 1
@@ -187,6 +246,8 @@ def team_profile(cfg, team_name, logs_dir=config.LOGS_DIR):
     for key in ("possession", "shape_in", "shape_out", "block_in", "block_out",
                 "other_shape_in", "other_shape_out", "attack_side", "defend_side", "players"):
         profile[key] = sum((s[key] for s in per_game), Counter())
+    for key in ("spots_in", "spots_out"):
+        profile[key] = merge_spots(s[key] for s in per_game)
     events = [e for s in per_game for e in s["events"] if e["type"] != "shot"]
     shots = [e for s in per_game for e in s["shots"]]
     profile["events_for"] = [e for e in events if e.get("team") == "analyzed_team"]
@@ -211,6 +272,8 @@ def _add_summary(p):
     p["formation_in"] = _top(p["shape_in"])
     p["formation_out"] = _top(p["shape_out"])
     p["block_out_main"] = _top(p["block_out"])
+    p["positions_in"] = average_positions(p["spots_in"])
+    p["positions_out"] = average_positions(p["spots_out"])
     p["goals_for"] = [s for s in p["shots_for"] if s.get("outcome") == "goal"]
     p["goals_against"] = [s for s in p["shots_against"] if s.get("outcome") == "goal"]
     p["goals_by_position"] = Counter(s.get("position") or "unknown" for s in p["goals_for"])

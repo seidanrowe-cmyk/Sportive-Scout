@@ -19,6 +19,13 @@ streamlit run app.py
 Or in VS Code: **Run and Debug → "Sportive Scout app"**. The app opens in your browser
 in *Sample (fake demo)* mode. The teams in it are made up.
 
+## Run the tests
+```bash
+python -m pytest
+```
+Every test should pass. They check the stats, the strengths/weaknesses rules, the
+game-plan matching and the formation drawings using small hand-made logs.
+
 ## Analyze real games
 1. Put the two videos in `film/` (one of your team, one of your opponent).
 2. Fill in `games.yaml` (team names, kit colors, attacking direction, kickoff and

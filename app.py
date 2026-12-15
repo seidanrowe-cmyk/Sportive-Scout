@@ -67,9 +67,11 @@ def team_tab(p, label):
     with left:
         mode = st.radio("Formation", ["Without the ball", "With the ball"], horizontal=True, key=f"form_{key}")
         if mode == "With the ball":
-            show(viz.formation_map(p["formation_in"], None, "Shape with the ball"))
+            show(viz.formation_map(p["formation_in"], None, "Shape with the ball",
+                                  observed=p.get("positions_in")))
         else:
-            show(viz.formation_map(p["formation_out"], p["block_out_main"], "Shape without the ball"))
+            show(viz.formation_map(p["formation_out"], p["block_out_main"], "Shape without the ball",
+                                  observed=p.get("positions_out")))
     with right:
         mode = st.radio("Ball heat map", ["All frames", "When they have the ball", "When opponents have it"],
                         horizontal=True, key=f"heat_{key}")

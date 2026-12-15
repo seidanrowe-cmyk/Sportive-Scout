@@ -73,10 +73,23 @@ Sportive-Scout/
    - Log each event ONCE, on the frame where it happens.
    - Shots: `{"type": "shot", "team", "outcome": goal|on_target|off_target|blocked,
      "position", "build_up": wide|central|counter|set_piece|long_ball|press}`.
-   - Turnovers: `team` = the team that LOST the ball.
+   - Turnovers: `team` = the team that LOST the ball. Required: saving stops if it is
+     missing, because the frame often already shows the other team on the ball.
+   - If `team` is left out of other events: press / tackle / interception / clearance /
+     block / foul go to the team WITHOUT the ball; everything else to the team with it.
+   - Optional player positions (for real formation drawings): on some wide frames
+     (about 1 in 5 is enough), add `analyzed_team_positions` (and optionally
+     `other_team_positions`) = list of `{"pos": "LB", "xy_screen": [x, y]}`, 0-100 on
+     screen. Use LCB/RCB style labels when you can; repeated labels are numbered from
+     the team's left. Each position needs 3+ frames before it is drawn, and 6+ drawn
+     positions are needed, otherwise the formation falls back to a template.
    - Set pieces: `{"type": "set_piece", "subtype": corner|free_kick|throw_in|penalty}`.
 4. `python -m src.analyzer save --game GAME_ID --batch N --input FILE [--pass 2]`.
 5. After Pass 1, run `python -m src.extract --game GAME_ID --pass 2` and log the key moments.
+
+## Tests
+`python -m pytest` runs the automated tests in `tests/` (stats, game-plan rules,
+coordinate flips, event teams, formation drawing). Run them after every change.
 
 ## Build status
 All stages built (extraction, logging, stats, insights, reports, interface).
