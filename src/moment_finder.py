@@ -125,7 +125,7 @@ def pick_peaks(scores, max_count, min_score=SOUND_MIN_SCORE, min_gap=MIN_GAP):
 def sound_moments(game, video=None):
     """Loud moments in each half: (list of {"seconds", "score"}, problem or None)."""
     from src.extract import pass1_segments, video_duration   # avoid a circular import
-    video = video or config.FILM_DIR / game["file"]
+    video = video or config.video_path(game)
     segments = pass1_segments(game, video_duration(video))
     play_seconds = sum(length for _, length in segments) or 1
     budget = _per_game(SOUND_PER_90, play_seconds)

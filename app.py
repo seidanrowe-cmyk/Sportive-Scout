@@ -204,9 +204,9 @@ def progress_tab(cfg, sample):
     for game in cfg["games"]:
         with st.container(border=True):
             st.markdown(f"**{game['id']}**: {game.get('analyzed_team_name')} vs "
-                        f"{game.get('other_team_name')}  (`film/{game.get('file')}`)")
-            video_ok = (config.FILM_DIR / game.get("file", "")).exists()
-            st.write(("✅" if video_ok else "❌") + " video in film/")
+                        f"{game.get('other_team_name')}  (`{config.video_label(game)}`)")
+            video_ok = config.video_path(game).exists()
+            st.write(("✅ video found" if video_ok else "❌ video not found"))
             progress = load_progress(game["id"])
             for pass_no in (1, 2):
                 frames_ok = (config.FRAMES_DIR / game["id"] / f"pass{pass_no}" / "manifest.json").exists()
@@ -236,14 +236,16 @@ def add_game_tab():
 
     # 1. the film
     st.markdown("#### 1. The film")
-    source = st.radio("Where is the video?", ["Upload it here", "It's already in the film/ folder"],
-                      horizontal=True, key="add_source")
+    source = st.radio("Where is the video?", FILM_SOURCES, horizontal=True, key="add_source")
     upload, existing = None, None
-    if source == "Upload it here":
+    if source == FROM_FOLDER:
+        existing = film_folder_picker()
+    elif source == FROM_UPLOAD:
         upload = st.file_uploader("Drop the game video here", type=games_store.VIDEO_TYPES,
                                   key="add_upload")
-        st.caption("Up to 4 GB. For bigger files, copy the video into the `film/` folder "
-                   "and pick the second option.")
+        st.caption("Up to 8 GB, but the whole video has to fit in your computer's memory "
+                   "while it uploads, and it gets copied. For big films, **From my film "
+                   "folder** is faster and uses no extra space.")
     else:
         videos = games_store.list_videos()
         if not videos:
@@ -316,6 +318,75 @@ def add_game_tab():
     prepare_section()
 
 
+FROM_FOLDER = "From my film folder"
+FROM_UPLOAD = "Upload it here"
+FROM_FILM_DIR = "It's in the app's film/ folder"
+FILM_SOURCES = [FROM_FOLDER, FROM_UPLOAD, FROM_FILM_DIR]
+
+
+def film_folder_picker():
+    """Pick a video straight from the coach's own folder (like Google Drive).
+
+    The folder is remembered on this computer. The video is read where it is,
+    never copied, so 5-6 GB films are fine. Returns the full path as text.
+    """
+    saved = games_store.load_film_folder()
+    if saved and not st.session_state.get("change_folder"):
+        st.write(f"📁 Film folder: `{saved}`")
+        if st.button("Change folder", key="change_folder_btn"):
+            st.session_state["change_folder"] = True
+            st.rerun()
+    else:
+        typed = st.text_input(
+            "Paste the location of the folder that holds your game videos",
+            value=str(saved or ""), key="folder_text",
+            placeholder="/Users/you/Library/CloudStorage/GoogleDrive-you@gmail.com/My Drive/Game film")
+        with st.expander("How do I find the folder's location?"):
+            st.markdown(FOLDER_HELP)
+        folder = games_store.clean_folder_text(typed)
+        problem = games_store.folder_problem(folder) if typed.strip() else None
+        if problem:
+            st.caption("⚠️ " + problem)
+        if st.button("Use this folder", disabled=folder is None or bool(problem)):
+            games_store.save_film_folder(folder)
+            st.session_state["change_folder"] = False
+            st.rerun()
+        return None
+
+    problem = games_store.folder_problem(saved)
+    if problem:
+        st.error(problem)
+        return None
+    videos = games_store.list_folder_videos(saved)
+    if not videos:
+        st.info("No videos found in that folder (or the 2 levels of folders inside it). "
+                "Add one, then refresh this page.")
+        return None
+    choice = st.selectbox(
+        "Pick the video", videos, key="add_folder_video",
+        format_func=lambda p: f"{p.relative_to(saved)}  ({games_store.size_text(p)})")
+    st.caption("The video stays where it is; nothing is copied. With Google Drive, "
+               "right-click the video and choose **Available offline** first, so frames "
+               "come out at full speed.")
+    return str(choice)
+
+
+FOLDER_HELP = """
+**Google Drive for desktop** puts your Drive in a folder on your computer.
+Find your game-film folder in it, then:
+
+- **Mac:** in Finder, right-click the folder, hold the **Option** key, and click
+  **Copy "…" as Pathname**. It usually looks like
+  `/Users/you/Library/CloudStorage/GoogleDrive-you@gmail.com/My Drive/Game film`.
+- **Windows:** in File Explorer, hold **Shift**, right-click the folder, and click
+  **Copy as path**. It usually looks like `G:\\My Drive\\Game film`.
+
+Paste it in the box above and click **Use this folder**. The app remembers it on
+this computer, so you only do this once. Any other folder works too (a USB drive,
+Downloads, ...).
+"""
+
+
 def kit_picker(team_label, key, default_shirt):
     """Shirt + shorts color dropdowns. Returns text like "red shirts, white shorts"."""
     c = st.columns([1, 1, 2])
@@ -330,10 +401,10 @@ def kit_picker(team_label, key, default_shirt):
 def add_game_problems(upload, existing, source, team, other, times):
     """Things that must be fixed before the game can be saved."""
     problems = []
-    if source == "Upload it here" and upload is None:
+    if source == FROM_UPLOAD and upload is None:
         problems.append("Drop in a video first.")
-    if source != "Upload it here" and not existing:
-        problems.append("Pick a video from the film/ folder.")
+    if source != FROM_UPLOAD and not existing:
+        problems.append("Pick a video.")
     if not team.strip():
         problems.append("Type the team name.")
     if not other.strip():
@@ -363,9 +434,10 @@ def prepare_section():
     game = next(g for g in games if g["id"] == game_id)
     st.caption(f"{game['analyzed_team_name']} ({game['kit_colors'].get('analyzed_team')}) vs "
                f"{game['other_team_name']} ({game['kit_colors'].get('other_team')}), "
-               f"video `film/{game['file']}`")
-    if not (config.FILM_DIR / game["file"]).exists():
-        st.error(f"Video not found: film/{game['file']}")
+               f"video `{config.video_label(game)}`")
+    if not config.video_path(game).exists():
+        st.error(f"Video not found: {config.video_label(game)}. If it's in Google Drive, "
+                 "check that Google Drive is running.")
         return
     depth = st.radio(
         "Which version?",

@@ -51,6 +51,88 @@ def list_videos(film_dir=config.FILM_DIR):
     return [p.name for p in sorted(files, key=lambda p: p.stat().st_mtime, reverse=True)]
 
 
+# ---------- the coach's own film folder (read in place, never copied) ----------
+
+def clean_folder_text(text):
+    """Tidy a pasted folder path: strip spaces and the quotes that
+    Windows "Copy as path" adds, and expand ~ to the home folder."""
+    text = (text or "").strip().strip('"').strip("'").strip()
+    return Path(text).expanduser() if text else None
+
+
+def load_film_folder(settings_file=config.LOCAL_SETTINGS_FILE):
+    """The film folder the coach picked last time, or None."""
+    if not settings_file.exists():
+        return None
+    data = yaml.safe_load(settings_file.read_text()) or {}
+    folder = data.get("film_folder")
+    return Path(folder) if folder else None
+
+
+def save_film_folder(folder, settings_file=config.LOCAL_SETTINGS_FILE):
+    """Remember the film folder on this computer (keeps any other settings)."""
+    data = {}
+    if settings_file.exists():
+        data = yaml.safe_load(settings_file.read_text()) or {}
+    data["film_folder"] = str(folder)
+    settings_file.write_text("# Settings for this computer only (not shared through git).\n"
+                             + yaml.safe_dump(data, sort_keys=False, allow_unicode=True))
+
+
+def folder_problem(folder):
+    """Why a folder can't be used, in plain words, or None if it's fine."""
+    if folder is None:
+        return "Paste the folder's location first."
+    if not folder.is_absolute():
+        return "Paste the full location, starting with / on a Mac or a drive like G:\\ on Windows."
+    if not folder.exists():
+        return f"Can't find a folder at {folder}. Check the spelling, and that Google Drive is running."
+    if not folder.is_dir():
+        return "That's a file, not a folder. Paste the folder that holds the videos."
+    return None
+
+
+def list_folder_videos(folder, max_depth=2):
+    """Videos in the coach's folder and its subfolders (2 levels down), newest first.
+
+    Returns full paths. Only names and dates are read, so this is quick even
+    when Google Drive keeps the videos online until they are opened.
+    """
+    found = []
+
+    def walk(directory, depth):
+        try:
+            entries = list(directory.iterdir())
+        except OSError:                          # no permission, Drive hiccup, ...
+            return
+        for entry in entries:
+            if entry.name.startswith("."):
+                continue
+            if entry.is_dir() and depth < max_depth:
+                walk(entry, depth + 1)
+            elif entry.is_file() and entry.suffix.lower().lstrip(".") in VIDEO_TYPES:
+                found.append(entry)
+
+    walk(folder, 0)
+    return sorted(found, key=_modified_time, reverse=True)
+
+
+def _modified_time(path):
+    try:
+        return path.stat().st_mtime
+    except OSError:
+        return 0
+
+
+def size_text(path):
+    """ "5.3 GB" """
+    try:
+        size = path.stat().st_size
+    except OSError:
+        return "size unknown"
+    return f"{size / 1024 ** 3:.1f} GB" if size >= 1024 ** 3 else f"{size / 1024 ** 2:.0f} MB"
+
+
 def save_upload(uploaded_file, film_dir=config.FILM_DIR):
     """Copy a Streamlit upload into film/ and return the file name used."""
     film_dir.mkdir(parents=True, exist_ok=True)

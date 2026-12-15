@@ -29,7 +29,15 @@ game-plan matching and the formation drawings using small hand-made logs.
 ## Analyze real games
 **The easy way (in the app):** run `streamlit run app.py`, pick *My games* in the
 sidebar, and use the **Add a game** screen:
-1. Drop in the video (or pick one you copied into `film/`; best for files over 4 GB).
+1. Pick the video. Three ways:
+   - **From my film folder** (best for big films, any size): paste the location of the
+     folder your videos are in, such as your Google Drive for desktop folder. The app
+     remembers it on this computer and reads the video right where it is, without
+     copying it. With Google Drive, right-click the video and choose
+     **Available offline** first, so frame extraction runs at full speed.
+   - **Upload it here**: up to 8 GB, but the whole file has to fit in memory and it
+     gets copied into `film/`.
+   - **It's in the app's film/ folder**: if you copied it there yourself.
 2. Say whether it's your team or the opponent, type the team names, and pick each
    team's shirt and shorts colors.
 3. Pick which side of the screen they attack in the 1st half, and the kickoff time.
@@ -37,7 +45,7 @@ sidebar, and use the **Add a game** screen:
 5. In Claude Code, say "log the next batch for GAME_ID" (the app shows the exact line).
 Do this once for your team's video and once for the opponent's.
 
-**By hand:** put the videos in `film/`, fill in `games.yaml` (team names, kit colors,
+**By hand:** put the videos in `film/` (or set `file:` to the video's full path), fill in `games.yaml` (team names, kit colors,
 attacking direction, kickoff and 2nd-half start times, goal times), then run
 `python -m src.extract --game GAME_ID --minutes 5` and look at the grids in
 `frames/GAME_ID/pass1/`.

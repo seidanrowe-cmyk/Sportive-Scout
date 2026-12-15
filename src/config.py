@@ -13,6 +13,9 @@ FRAMES_DIR = ROOT / "frames"
 LOGS_DIR = ROOT / "logs"
 REPORTS_DIR = ROOT / "reports"
 GAMES_FILE = ROOT / "games.yaml"
+# Settings for this one computer (like the coach's film folder). Git-ignored,
+# because a folder path on one laptop means nothing on another.
+LOCAL_SETTINGS_FILE = ROOT / "local_settings.yaml"
 
 SAMPLE_DIR = ROOT / "sample"
 SAMPLE_GAMES_FILE = SAMPLE_DIR / "games.yaml"
@@ -75,6 +78,23 @@ def _prepare_game(game):
     game["must_see_s"] = [parse_time(t) for t in game["must_see"] if parse_time(t) is not None]
     game.setdefault("use_sound", True)
     return game
+
+
+def video_path(game):
+    """Where a game's video actually is.
+
+    `file` is either a plain name (the video is in film/) or a full path to
+    the video wherever it already lives, such as a Google Drive folder. Full
+    paths let big films be read in place instead of copied.
+    """
+    file = Path(str(game.get("file", ""))).expanduser()
+    return file if file.is_absolute() else FILM_DIR / file
+
+
+def video_label(game):
+    """Short text for showing where a game's video is."""
+    file = Path(str(game.get("file", ""))).expanduser()
+    return str(file) if file.is_absolute() else f"film/{file}"
 
 
 def half_for(game, video_s):
