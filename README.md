@@ -25,7 +25,10 @@ in *Sample (fake demo)* mode. The teams in it are made up.
    2nd-half start times, goal times).
 3. Test extraction on 5 minutes:
    `python -m src.extract --game GAME_ID --minutes 5`
-   then look at the grids in `frames/GAME_ID/pass1/`.
+   then look at the grids in `frames/GAME_ID/pass1/`. Also open
+   `frames/GAME_ID/pass1/skipped_preview.jpg`: it shows frames the filter dropped
+   (close-ups, replays, quiet play). If you see live wide play in it, the filter is
+   too strict: lower `MIN_GRASS_SHARE` in `src/frame_filter.py`, or add `--no-filter`.
 4. Ask Claude Code to log the batches (see "How to log a batch" in CLAUDE.md).
 5. Extract key moments: `python -m src.extract --game GAME_ID --pass 2`, and log them.
 6. Open the app and switch the sidebar to *My games*. Or write markdown reports with
@@ -35,6 +38,7 @@ in *Sample (fake demo)* mode. The teams in it are made up.
 | Step | File | What it does |
 |---|---|---|
 | Extract | `src/extract.py` | Pass 1: a frame every 4s in 2x2 grids. Pass 2: a frame every 1s around goals and shots |
+| Filter | `src/frame_filter.py` | Drops close-ups/replays and thins quiet play before grids are built, so Claude looks at fewer images |
 | Analyze | `src/analyzer.py` | Turns what's seen in each frame into a log entry (Claude Code now, Claude API later) |
 | Stats | `src/aggregate.py` | Possession, heat maps, shapes, shots, goals by position, turnovers |
 | Insights | `src/insights.py` | Strengths, weaknesses, counters, and the game plan |
