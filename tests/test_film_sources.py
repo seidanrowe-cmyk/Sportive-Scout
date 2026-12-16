@@ -38,6 +38,7 @@ def test_download_video_saves_into_film_folder_and_reports_progress(tmp_path, mo
         (tmp_path / "Lions vs Eagles.mp4").write_bytes(b"x")
         return str(tmp_path / "Lions vs Eagles.mp4")
     fake_gdown(monkeypatch, download=download)
+    monkeypatch.setattr(drive_link.video_check, "video_problem", lambda path: None)
     name = drive_link.download_video("abc", film_dir=tmp_path, progress=lambda d, t: seen.append((d, t)))
     assert name == "Lions vs Eagles.mp4" and seen == [(5, 10)]
 

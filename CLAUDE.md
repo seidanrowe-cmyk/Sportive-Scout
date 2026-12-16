@@ -33,7 +33,7 @@ work in batches, save progress after every batch so work can stop and resume.
 ## Folder structure
 ```
 Sportive-Scout/
-  CLAUDE.md, README.md, requirements.txt
+  CLAUDE.md, README.md, requirements.txt, packages.txt (ffmpeg for Codespaces/Streamlit Cloud)
   app.py                # Streamlit interface (streamlit run app.py)
   games.yaml            # matchup + info about each game (user fills this in)
   film/                 # raw videos (git-ignored)
@@ -57,6 +57,8 @@ Sportive-Scout/
     games_store.py      # "Add a game" form -> games.yaml entry, film upload
     file_picker.py      # Browse button: the computer's own file window (tkinter)
     drive_link.py       # Google Drive share link -> download into film/ (gdown)
+    ffmpeg_tools.py     # finds ffmpeg: the computer's own, else the bundled imageio-ffmpeg
+    video_check.py      # is the video readable? plain-words reason if not (ffmpeg, broken download)
   local_settings.yaml   # last Browse folder on this computer (git-ignored)
 ```
 
