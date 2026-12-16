@@ -7,3 +7,6 @@ PyYAML>=6.0
 pytest>=8.0
 gdown>=6.0
 imageio-ffmpeg>=0.5
+onnxruntime>=1.18
+opencv-python-headless>=4.9
+anthropic>=2.0

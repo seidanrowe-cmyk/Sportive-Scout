@@ -220,20 +220,22 @@ def load_manifest(game_id, pass_no):
     return json.loads(path.read_text())
 
 
-def log_path(game_id, logs_dir=config.LOGS_DIR):
+def log_path(game_id, logs_dir=None):
+    logs_dir = logs_dir or config.LOGS_DIR          # looked up now, so tests can point it elsewhere
     return logs_dir / f"{game_id}.json"
 
 
-def progress_path(game_id, logs_dir=config.LOGS_DIR):
+def progress_path(game_id, logs_dir=None):
+    logs_dir = logs_dir or config.LOGS_DIR
     return logs_dir / f"{game_id}_progress.json"
 
 
-def load_log(game_id, logs_dir=config.LOGS_DIR):
+def load_log(game_id, logs_dir=None):
     path = log_path(game_id, logs_dir)
     return json.loads(path.read_text()) if path.exists() else []
 
 
-def load_progress(game_id, logs_dir=config.LOGS_DIR):
+def load_progress(game_id, logs_dir=None):
     path = progress_path(game_id, logs_dir)
     return json.loads(path.read_text()) if path.exists() else {}
 
@@ -248,23 +250,41 @@ def save_batch(game, pass_no, batch_no, analyzer):
 
     raw_entries = analyzer.analyze_batch(game, pass_no, batch)
     entries = [normalize_entry(r, game, pass_no, batch_no, cells) for r in raw_entries]
-
-    # Replace anything saved earlier for this batch, so re-running is safe.
-    source = f"pass{pass_no}"
-    log = [e for e in load_log(game["id"])
-           if not (e["source"] == source and e["batch"] == batch_no)]
-    log = sorted(log + entries, key=lambda e: (e["video_seconds"], e["source"]))
-    config.LOGS_DIR.mkdir(exist_ok=True)
-    log_path(game["id"]).write_text(json.dumps(log, indent=1))
-
-    progress = load_progress(game["id"])
-    state = progress.setdefault(source, {"done_batches": []})
-    state["total_batches"] = len(manifest["batches"])
-    state["done_batches"] = sorted(set(state["done_batches"]) | {batch_no})
-    progress_path(game["id"]).write_text(json.dumps(progress, indent=2))
+    save_entries(game["id"], pass_no, batch_no, entries, len(manifest["batches"]))
     missing = len(cells) - len(entries)
     print(f"Saved {len(entries)} entries for pass {pass_no} batch {batch_no}"
           + (f" ({missing} frames not logged)" if missing else ""))
+    return entries
+
+
+def save_entries(game_id, pass_no, batch_no, entries, total_batches):
+    """Write one batch's entries into the log (replacing that batch) and mark it done."""
+    source = f"pass{pass_no}"
+    log = [e for e in load_log(game_id)
+           if not (e["source"] == source and e["batch"] == batch_no)]
+    _write_log(game_id, log + entries)
+    progress = load_progress(game_id)
+    state = progress.setdefault(source, {"done_batches": []})
+    state["total_batches"] = total_batches
+    state["done_batches"] = sorted(set(state["done_batches"]) | {batch_no})
+    progress_path(game_id).write_text(json.dumps(progress, indent=2))
+
+
+def replace_pass_log(game_id, pass_no, entries, total_batches):
+    """Replace a whole pass in the log at once (the automatic tracking does this)."""
+    source = f"pass{pass_no}"
+    log = [e for e in load_log(game_id) if e["source"] != source]
+    _write_log(game_id, log + entries)
+    progress = load_progress(game_id)
+    progress[source] = {"total_batches": total_batches,
+                        "done_batches": list(range(1, total_batches + 1))}
+    progress_path(game_id).write_text(json.dumps(progress, indent=2))
+
+
+def _write_log(game_id, entries):
+    config.LOGS_DIR.mkdir(exist_ok=True)
+    log = sorted(entries, key=lambda e: (e["video_seconds"], e["source"]))
+    log_path(game_id).write_text(json.dumps(log, indent=1))
 
 
 def next_batch(game, pass_no):

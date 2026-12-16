@@ -20,15 +20,23 @@ worker using the Claude API). So keep the code clean and modular, and keep the
 The user is learning. After each stage, explain in plain language what you built,
 how to run it, and what to check. Avoid unexplained jargon.
 
-## Important constraint: no API calls in this version
-This personal version runs on the user's Claude Pro plan through Claude Code.
-- Do NOT call the Anthropic API or ask for an API key.
-- YOU (Claude Code) look at the frame images directly and write the logs.
-- The analysis logic sits behind `Analyzer` in `src/analyzer.py`
-  (`ManualClaudeCodeAnalyzer` now) so an `ApiAnalyzer` (Haiku / Sonnet) can be added later.
-
-Because Pro has usage limits, be efficient: small images, frames combined into grids,
-work in batches, save progress after every batch so work can stop and resume.
+## How games get analyzed (inside the app, no copy-paste)
+Coaches have no Claude Code or VS Code, so the app analyzes games itself
+(user's choice, Dec 2026: "Free tracking + optional API key"):
+- **Free, default:** the Analyze button runs `src/auto_analysis.py`: YOLOX-S
+  (Apache 2.0, ONNX via onnxruntime, downloaded to models/) finds players and the
+  ball; `src/teams.py` splits teams by shirt color; `src/pitch.py` maps screen to
+  pitch (halfway line, else lean of pitch stripes/lines, player height for scale);
+  `src/tracking.py` writes log entries + turnovers/presses. No shots: those come
+  from games.yaml goal times or the optional close look.
+- **Optional:** with an Anthropic API key (sidebar Settings, saved in git-ignored
+  local_settings.yaml, or env/secrets `ANTHROPIC_API_KEY`), `src/claude_api.py`
+  `ApiAnalyzer` sends Pass 2 key-moment grids to Claude (claude-opus-5-5) and the
+  answers are saved like any log. The app shows the price first; max 40 moments.
+- Never call the API without the key the coach typed, and never send film anywhere
+  else.
+- `ManualClaudeCodeAnalyzer` (Claude Code logging grids by hand, below) still works
+  for development.
 
 ## Folder structure
 ```
@@ -49,6 +57,12 @@ Sportive-Scout/
                         #   and in fast mode crowd noise + replays
     frame_filter.py     # drops close-ups/replays, thins quiet play (fewer images)
     analyzer.py         # analysis interface + log/progress files
+  auto_analysis.py    # the Analyze button: video -> log (free tracking), close-look steps
+  tracking.py         # one frame's measurements -> log entry; turnovers, presses
+  detector.py         # YOLOX-S player/ball finder (onnxruntime, 6 tiles per frame)
+  pitch.py            # screen -> pitch position (grass, halfway line, line lean)
+  teams.py            # teams by shirt color (k-means, matched to kit colors)
+  claude_api.py       # optional: ApiAnalyzer, key-moment grids -> Claude
     aggregate.py        # logs -> team stats ("profiles")
     visualize.py        # field drawings: formation, heat maps, shot maps, charts
     insights.py         # strengths, weaknesses, counters, game plan matching
@@ -59,7 +73,8 @@ Sportive-Scout/
     drive_link.py       # Google Drive share link -> download into film/ (gdown)
     ffmpeg_tools.py     # finds ffmpeg: the computer's own, else the bundled imageio-ffmpeg
     video_check.py      # is the video readable? plain-words reason if not (ffmpeg, broken download)
-  local_settings.yaml   # last Browse folder on this computer (git-ignored)
+  local_settings.yaml   # last Browse folder, saved API key, on this computer (git-ignored)
+  models/               # downloaded YOLOX-S model (git-ignored)
 ```
 
 ## games.yaml
@@ -76,7 +91,7 @@ Pass 2 choices (optional): `focus` (list of shots, set_pieces, turnovers, pressi
 counters, crosses_long_balls; default [shots]), `must_see` (video times the coach always
 wants a close look at), `use_sound` (fast mode crowd-noise moments, default true).
 
-## How to log a batch (the analysis step)
+## Logging a batch by hand (older way, for development)
 1. `python -m src.analyzer next --game GAME_ID [--pass 2]` — lists the grids, cell
    timestamps, kit colors and attacking direction per half.
 2. Look at each grid image. Each cell is labeled `video time | half game-minute`.
@@ -113,7 +128,10 @@ wants a close look at), `use_sound` (fast mode crowd-noise moments, default true
 coordinate flips, event teams, formation drawing). Run them after every change.
 
 ## Build status
-All stages built (extraction, logging, stats, insights, reports, interface).
+All stages built (extraction, logging, stats, insights, reports, interface), plus
+in-app analysis (free tracking + optional Claude close look). Tracking was tuned on
+two 30-second pro broadcast clips only; numbers marked GUESSES in src/pitch.py and
+src/tracking.py need checking on full games and high school film.
 Two versions: regular and fast (`--mode fast`: ~80-120 images per game instead of ~500).
 Pass 2 moments don't depend on crowd noise: coach focus areas, coach times and replays too.
 Next: test on real pro film — 5-minute extraction + logging test, user compares to film;

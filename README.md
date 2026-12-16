@@ -44,28 +44,54 @@ sidebar, and use the **Add a game** screen:
 2. Say whether it's your team or the opponent, type the team names, and pick each
    team's shirt and shorts colors.
 3. Pick which side of the screen they attack in the 1st half, and the kickoff time.
-4. Click **Save game**, then **Quick test: first 5 minutes** (or **Whole game**).
-5. In Claude Code, say "log the next batch for GAME_ID" (the app shows the exact line).
-Do this once for your team's video and once for the opponent's.
+4. Click **Save game**, then **Quick test: first 5 min** (about a minute) or
+   **Analyze this game**. A progress bar shows how far along it is. A full game takes
+   roughly 10-20 minutes in Fast mode on a normal laptop. If it stops, press the button
+   again: it picks up where it left off.
+5. Look at the **team check** picture: blue boxes should be the team you're analyzing,
+   red boxes the other team. Then open the report tabs at the top.
+6. Optional: with an Anthropic API key (sidebar, **Settings**), click **Find the key
+   moments**, check the price, and **Send** them to Claude for shots, crosses and set
+   pieces.
+Do this once for your team's video and once for the opponent's. Nothing has to be
+copied into Claude Code or VS Code.
+
+### How the app watches a game (free, on your computer)
+- **Players and ball:** YOLOX-S, a free object-finder model (Apache 2.0 license), run
+  with onnxruntime. Downloaded once (35 MB) into `models/`.
+- **Which team:** each player's shirt color, grouped over the whole game and matched to
+  the kit colors you picked.
+- **Where on the pitch:** the halfway line when it's on screen, otherwise how much the
+  pitch's stripes and lines lean (they lean more the further the camera turns toward a
+  goal), plus player height for distances.
+- **Events:** turnovers (the ball changes team and stays there) and presses (3+ players
+  near the ball in the other team's half).
+- **Can't see:** shots, crosses, set pieces, shirt numbers. Goals come from the goal
+  times you type in; the rest from the optional Claude close look.
+
+How accurate (tested on two 30-second pro broadcast clips, not yet on a full game or
+high school film): teams told apart correctly for nearly every player when kits differ;
+pitch positions within roughly 5-15 m (fine for 6 x 4 heat-map zones, not exact
+distances); the ball is found in about a third to most of the wide shots, so possession
+and turnovers come from those frames only. Formation reads need 8+ players of one team
+on screen, so they fill in over a whole game.
+
+**Command line:** `python -m src.auto_analysis --game GAME_ID --mode fast` (add
+`--minutes 5` for a test).
 
 **By hand:** put the videos in `film/` (or set `file:` to the video's full path), fill in `games.yaml` (team names, kit colors,
 attacking direction, kickoff and 2nd-half start times, goal times), then run
-`python -m src.extract --game GAME_ID --minutes 5` and look at the grids in
-`frames/GAME_ID/pass1/`.
+`python -m src.auto_analysis --game GAME_ID --minutes 5`.
 
-**Check the frame filter:** open `frames/GAME_ID/pass1/skipped_preview.jpg`. It shows
-frames the filter dropped (close-ups, replays, quiet play). If you see live wide play in
-it, the filter is too strict: lower `MIN_GRASS_SHARE` in `src/frame_filter.py`, or add
-`--no-filter`.
+**Older way (still works):** `python -m src.extract --game GAME_ID` makes frame grids
+that Claude Code can log by hand (see CLAUDE.md). The frame filter's dropped frames are
+in `frames/GAME_ID/pass1/skipped_preview.jpg`.
 
 ## Two versions: Fast and Regular
-Both versions look at the **whole game** in the first pass, so quiet plays are never
-skipped entirely. They differ in how closely:
-- **Regular:** a frame every 4 seconds, 4 frames per image. Roughly 500 images for
-  Claude per full game. Most detail.
-- **Fast:** a frame every 8 seconds, 9 frames per image. Roughly 80-120 images per
-  full game. Best for full games on a Pro plan. Each frame is smaller, so the ball and
-  shirt numbers are harder to read, and very quick plays between frames can be missed.
+Both versions watch the **whole game**:
+- **Fast:** a frame every 8 seconds. Roughly 10-20 minutes for a full game.
+- **Regular:** a frame every 4 seconds. Catches more turnovers and presses; takes
+  about twice as long.
 
 ### What gets a closer look (pass 2)
 After the first pass, some moments get a slower, closer look. The coach decides most
@@ -78,21 +104,8 @@ of them (in the app under **What should get a closer look?**, or in games.yaml):
 | Crowd noise (`use_sound`) | fast | Loud spikes in the sound. Skipped by itself if the film has no sound or is muted; turn it off for film with music over it |
 | Replays | fast | A long run of close-ups/replays right after live play usually means the broadcast is replaying something. Works with no sound |
 
-More focus areas means more images. Each close look in fast mode is one image
-(9 frames, 2 seconds apart, 12 seconds before to 5 seconds after).
-
-In the app pick the version, the focus areas and your own times, then click **Whole
-game**. Once the first pass is logged, click **Build close looks (pass 2)**. By hand:
-```
-python -m src.extract --game GAME_ID --mode fast     # or --mode regular
-python -m src.moment_finder --game GAME_ID          # see what pass 2 will look at
-python -m src.extract --game GAME_ID --pass 2       # uses pass 1's version
-```
-Batches are saved one at a time, so if usage runs low you can stop and the next
-session picks up where you left off.
-
-After logging: extract key moments with `python -m src.extract --game GAME_ID --pass 2`
-and log them too. Reports show up in the app, or write markdown with `python -m src.report`.
+The close look needs an API key. The app caps it at 40 moments per game and shows the
+price first (about 3-5 cents per moment with Claude Opus 5.5).
 
 ## How it works
 | Step | File | What it does |
@@ -100,9 +113,11 @@ and log them too. Reports show up in the app, or write markdown with `python -m 
 | Extract | `src/extract.py` | Pass 1: a frame every 4s in 2x2 grids (fast mode: every 8s, 3x3). Pass 2: a closer look at key moments |
 | Key moments | `src/moment_finder.py` | Picks pass 2 moments: goals, your own times, focus areas, and in fast mode crowd noise and replays |
 | Filter | `src/frame_filter.py` | Drops close-ups/replays and thins quiet play before grids are built, so Claude looks at fewer images |
-| Analyze | `src/analyzer.py` | Turns what's seen in each frame into a log entry (Claude Code now, Claude API later) |
+| Watch (free) | `src/auto_analysis.py`, `src/tracking.py`, `src/detector.py`, `src/pitch.py`, `src/teams.py` | The Analyze button: players, ball, teams, pitch positions, turnovers, presses -> the log |
+| Close look (optional) | `src/claude_api.py` | Sends key-moment grids to Claude with your API key: shots, crosses, set pieces |
+| Log format | `src/analyzer.py` | Checks each log entry and flips screen positions to team-relative ones |
 | Stats | `src/aggregate.py` | Possession, heat maps, shapes, shots, goals by position, turnovers |
 | Insights | `src/insights.py` | Strengths, weaknesses, counters, and the game plan |
 | Visuals | `src/visualize.py` | Field drawings and charts |
 | Reports | `src/report.py` | Markdown reports + PNGs in `reports/` |
-| Interface | `app.py` | Streamlit page with team tabs, game plan and progress |
+| Interface | `app.py` | Streamlit page with team tabs, game plan, Analyze button and progress |
