@@ -54,8 +54,10 @@ Sportive-Scout/
     insights.py         # strengths, weaknesses, counters, game plan matching
     report.py           # markdown reports + PNGs
     sample_data.py      # generates the fake demo logs
-    games_store.py      # "Add a game" form -> games.yaml entry, film upload, film folder
-  local_settings.yaml   # this computer's film folder (git-ignored)
+    games_store.py      # "Add a game" form -> games.yaml entry, film upload
+    file_picker.py      # Browse button: the computer's own file window (tkinter)
+    drive_link.py       # Google Drive share link -> download into film/ (gdown)
+  local_settings.yaml   # last Browse folder on this computer (git-ignored)
 ```
 
 ## games.yaml

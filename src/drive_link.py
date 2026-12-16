@@ -1,0 +1,81 @@
+"""Gets a game video from a Google Drive share link.
+
+The coach copies the link in Google Drive (Share -> Copy link) and pastes it in
+the app. A link to one video downloads that video. A link to a folder lists
+the videos in it so the coach can pick one. Videos are saved in film/.
+
+The video has to be shared as "Anyone with the link", because the app isn't
+signed in to the coach's Google account.
+"""
+import re
+from pathlib import Path
+
+from src import config
+from src.games_store import VIDEO_TYPES
+
+NOT_SHARED = ("Google Drive wouldn't hand over this video. In Google Drive, right-click "
+              "it (or its folder), click Share, change General access to "
+              "\"Anyone with the link\", then copy the link again.")
+
+
+def parse_link(link):
+    """("file" | "folder", id) for a Google Drive link, or None if it isn't one."""
+    link = (link or "").strip()
+    if "drive.google.com" not in link and "docs.google.com" not in link:
+        return None
+    folder = re.search(r"/folders/([-\w]+)", link)
+    if folder:
+        return "folder", folder.group(1)
+    file = re.search(r"/file/(?:u/\d+/)?d/([-\w]+)", link) or re.search(r"[?&]id=([-\w]+)", link)
+    if file:
+        return "file", file.group(1)
+    return None
+
+
+def list_folder_videos(folder_id):
+    """Videos in a shared Drive folder: list of {"id", "name"} (nothing is downloaded)."""
+    import gdown
+    try:
+        files = gdown.download_folder(id=folder_id, skip_download=True, quiet=True)
+    except Exception as error:                     # gdown raises several kinds
+        raise DriveError(_explain(error)) from error
+    videos = [{"id": f.id, "name": f.path} for f in files or []
+              if Path(f.path).suffix.lower().lstrip(".") in VIDEO_TYPES]
+    return sorted(videos, key=lambda v: v["name"].lower())
+
+
+def download_video(file_id, film_dir=config.FILM_DIR, progress=None):
+    """Download one Drive video into film/ and return its file name.
+
+    `progress(bytes_done, bytes_total)` is called as it goes. If the download
+    stops halfway, running it again continues where it stopped.
+    """
+    import gdown
+    film_dir.mkdir(parents=True, exist_ok=True)
+    try:
+        saved = gdown.download(id=file_id, output=str(film_dir) + "/", quiet=True,
+                               resume=True, progress=progress)
+    except Exception as error:
+        raise DriveError(_explain(error)) from error
+    if not saved:
+        raise DriveError(NOT_SHARED)
+    name = Path(saved).name
+    if Path(name).suffix.lower().lstrip(".") not in VIDEO_TYPES:
+        raise DriveError(f"That link is for {name}, which isn't a video.")
+    return name
+
+
+class DriveError(Exception):
+    """A Drive problem, already explained in plain words."""
+
+
+def _explain(error):
+    text = str(error)
+    if "Permission" in text or "Cannot retrieve" in text or "public link" in text:
+        return NOT_SHARED
+    if "Max retries" in text or "ConnectionError" in type(error).__name__ or "timed out" in text:
+        return "Couldn't reach Google Drive. Check the internet connection and try again."
+    if "50 files" in text or "MaximumLimit" in type(error).__name__:
+        return ("That folder has too many files for the app to list (the limit is 50). "
+                "Paste a link to a smaller folder, or to the video itself.")
+    return f"Couldn't get the video from Google Drive ({text.splitlines()[0][:200]})."

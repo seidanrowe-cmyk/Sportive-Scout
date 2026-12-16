@@ -29,14 +29,17 @@ game-plan matching and the formation drawings using small hand-made logs.
 ## Analyze real games
 **The easy way (in the app):** run `streamlit run app.py`, pick *My games* in the
 sidebar, and use the **Add a game** screen:
-1. Pick the video. Three ways:
-   - **From my film folder** (best for big films, any size): paste the location of the
-     folder your videos are in, such as your Google Drive for desktop folder. The app
-     remembers it on this computer and reads the video right where it is, without
-     copying it. With Google Drive, right-click the video and choose
-     **Available offline** first, so frame extraction runs at full speed.
-   - **Upload it here**: up to 8 GB, but the whole file has to fit in memory and it
-     gets copied into `film/`.
+1. Pick the video. Easiest ways first:
+   - **Browse my computer**: click **Browse...** and pick the video in your computer's
+     normal file window (Finder or File Explorer), for example in your Google Drive
+     for desktop folder. It's read right where it is, never copied, so any size works.
+     With Google Drive, right-click the video and choose **Available offline** first.
+     Only works when the app runs on your own computer (not in a Codespace).
+   - **Paste a Google Drive link**: in Drive, right-click the video (or its folder),
+     **Share**, set General access to **Anyone with the link**, **Copy link**, paste it.
+     The app downloads it into `film/` (a 5 GB film can take 10-30 minutes). Works in a
+     Codespace too.
+   - **Upload it here**: up to 8 GB, but the whole file has to fit in memory.
    - **It's in the app's film/ folder**: if you copied it there yourself.
 2. Say whether it's your team or the opponent, type the team names, and pick each
    team's shirt and shorts colors.

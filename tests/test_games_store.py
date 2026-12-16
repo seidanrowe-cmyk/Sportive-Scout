@@ -82,33 +82,8 @@ def test_video_path_plain_name_is_in_film_folder_and_full_path_is_kept(tmp_path)
     assert config.video_label({"file": str(full)}) == str(full)
 
 
-def test_clean_folder_text_strips_windows_quotes_and_spaces():
-    assert str(games_store.clean_folder_text('  "/Users/me/My Drive"  ')) == "/Users/me/My Drive"
-    assert games_store.clean_folder_text("   ") is None
-
-
 def test_film_folder_is_remembered(tmp_path):
     settings = tmp_path / "local_settings.yaml"
     assert games_store.load_film_folder(settings) is None
     games_store.save_film_folder(tmp_path / "Game film", settings)
     assert games_store.load_film_folder(settings) == tmp_path / "Game film"
-
-
-def test_folder_problem_explains_bad_folders(tmp_path):
-    video = tmp_path / "a.mp4"
-    video.write_bytes(b"x")
-    assert games_store.folder_problem(None)
-    assert games_store.folder_problem(tmp_path / "missing")
-    assert games_store.folder_problem(video)
-    assert games_store.folder_problem(tmp_path) is None
-
-
-def test_list_folder_videos_finds_videos_in_subfolders_only(tmp_path):
-    (tmp_path / "2026 season" / "playoffs" / "too deep").mkdir(parents=True)
-    (tmp_path / "top.mp4").write_bytes(b"x")
-    (tmp_path / "2026 season" / "game1.MOV").write_bytes(b"x")
-    (tmp_path / "2026 season" / "playoffs" / "final.mkv").write_bytes(b"x")
-    (tmp_path / "2026 season" / "playoffs" / "too deep" / "skip.mp4").write_bytes(b"x")
-    (tmp_path / "notes.txt").write_text("not a video")
-    names = {p.name for p in games_store.list_folder_videos(tmp_path)}
-    assert names == {"top.mp4", "game1.MOV", "final.mkv"}
