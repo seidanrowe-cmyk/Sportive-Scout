@@ -34,7 +34,7 @@ import subprocess
 
 from PIL import Image, ImageDraw, ImageFont
 
-from src import config, frame_filter, moment_finder
+from src import config, ffmpeg_tools, frame_filter, moment_finder
 
 # Settings per mode (see the module docstring).
 MODES = {
@@ -85,13 +85,11 @@ CELL_NAMES = cell_names(2)
 # ---------- ffmpeg helpers ----------
 
 def video_duration(path):
-    """Length of a video in seconds, using ffprobe."""
-    out = subprocess.run(
-        ["ffprobe", "-v", "error", "-show_entries", "format=duration",
-         "-of", "default=noprint_wrappers=1:nokey=1", str(path)],
-        capture_output=True, text=True, check=True,
-    )
-    return float(out.stdout.strip())
+    """Length of a video in seconds."""
+    seconds, messages = ffmpeg_tools.probe(path)
+    if seconds is None:
+        raise ValueError(f"can't find the video's length ({messages.strip()[-200:]})")
+    return seconds
 
 
 def extract_segment(video, start, duration, interval, out_dir, prefix,
@@ -107,7 +105,7 @@ def extract_segment(video, start, duration, interval, out_dir, prefix,
     # time is exact (the fps filter would shift frames by up to a few seconds).
     select = f"select='isnan(prev_selected_t)+gte(t-prev_selected_t\\,{interval - 0.01})'"
     subprocess.run(
-        ["ffmpeg", "-loglevel", "error", "-y",
+        [ffmpeg_tools.ffmpeg_exe(), "-loglevel", "error", "-y",
          "-ss", f"{start:.2f}", "-i", str(video), "-t", f"{duration:.2f}",
          "-vf", f"{select},scale={width}:-2", "-fps_mode", "vfr", "-q:v", "4",
          str(pattern)],

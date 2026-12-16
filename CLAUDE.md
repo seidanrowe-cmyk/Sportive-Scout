@@ -57,6 +57,7 @@ Sportive-Scout/
     games_store.py      # "Add a game" form -> games.yaml entry, film upload
     file_picker.py      # Browse button: the computer's own file window (tkinter)
     drive_link.py       # Google Drive share link -> download into film/ (gdown)
+    ffmpeg_tools.py     # finds ffmpeg: the computer's own, else the bundled imageio-ffmpeg
     video_check.py      # is the video readable? plain-words reason if not (ffmpeg, broken download)
   local_settings.yaml   # last Browse folder on this computer (git-ignored)
 ```

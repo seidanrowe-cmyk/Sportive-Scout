@@ -36,7 +36,7 @@ import subprocess
 
 import numpy as np
 
-from src import config
+from src import config, ffmpeg_tools
 
 # Which logged Pass 1 events count for each focus area a coach can pick.
 FOCUS_EVENTS = {
@@ -66,7 +66,7 @@ def loudness_per_second(video, start=0.0, duration=None):
 
     Returns an empty array when the video has no sound track.
     """
-    cmd = ["ffmpeg", "-loglevel", "error", "-ss", f"{start:.2f}", "-i", str(video)]
+    cmd = [ffmpeg_tools.ffmpeg_exe(), "-loglevel", "error", "-ss", f"{start:.2f}", "-i", str(video)]
     if duration:
         cmd += ["-t", f"{duration:.2f}"]
     cmd += ["-vn", "-ac", "1", "-ar", str(SAMPLE_RATE), "-f", "s16le", "-"]

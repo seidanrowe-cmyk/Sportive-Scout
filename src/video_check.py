@@ -5,24 +5,20 @@ stopped halfway, a web page Google Drive sent instead of the video, or a
 computer without ffmpeg (the free program that reads video). Each of those
 gets its own advice here, instead of a confusing error later.
 """
-import platform
-import shutil
-import subprocess
 from pathlib import Path
+
+from src import ffmpeg_tools
 
 MIN_VIDEO_BYTES = 100 * 1024          # anything smaller can't be a game film
 
 
 def missing_ffmpeg():
-    """Install advice if ffmpeg / ffprobe isn't on this computer, else None."""
-    if shutil.which("ffmpeg") and shutil.which("ffprobe"):
-        return None
-    how = {"Darwin": "In Terminal run `brew install ffmpeg` (needs Homebrew, brew.sh).",
-           "Windows": "In PowerShell run `winget install ffmpeg`, then close and reopen "
-                      "the terminal."}.get(platform.system(),
-                                           "Run `sudo apt install ffmpeg`.")
-    return ("This computer is missing ffmpeg, the free program the app uses to read "
-            f"video. {how} Then restart the app.")
+    """How to fix it if no ffmpeg can be found (not even the bundled one), else None."""
+    try:
+        ffmpeg_tools.ffmpeg_exe()
+    except ffmpeg_tools.FFmpegMissing as problem:
+        return str(problem)
+    return None
 
 
 def video_problem(path):
@@ -38,17 +34,14 @@ def video_problem(path):
                 "Get the video again.")
     if (problem := missing_ffmpeg()):
         return problem
-    result = subprocess.run(
-        ["ffprobe", "-v", "error", "-show_entries", "format=duration",
-         "-of", "default=noprint_wrappers=1:nokey=1", str(path)],
-        capture_output=True, text=True)
-    if result.returncode == 0 and result.stdout.strip() not in ("", "N/A"):
+    seconds, messages = ffmpeg_tools.probe(path)
+    if seconds:
         return None
-    detail = (result.stderr.strip().splitlines() or ["no details"])[-1]
-    if "moov atom not found" in result.stderr:
+    if "moov atom not found" in messages:
         return ("The video file is incomplete (the download stopped early, or it was "
                 "still uploading to Google Drive). Get the video again. "
                 f"Size so far: {size / 1024 ** 3:.1f} GB.")
+    detail = (messages.strip().splitlines() or ["no details"])[-1]
     return f"ffmpeg can't read this file as a video ({detail[:200]})."
 
 
