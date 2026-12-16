@@ -624,6 +624,7 @@ def main():
     choice = st.sidebar.radio("Data", ["Sample (fake demo)", "My games (games.yaml)"],
                               index=1 if real else 0)
     sample = choice.startswith("Sample")
+    show_version()
     if sample:
         sample_data.ensure()
         st.warning("You are looking at **fake demo data**. Switch to *My games* in the sidebar "
@@ -658,6 +659,15 @@ def main():
             add_game_tab()
     with tabs[4]:
         progress_tab(cfg, sample)
+
+
+def show_version():
+    """Sidebar footer: which version is running, and whether video can be read."""
+    problem = video_check.missing_ffmpeg()
+    st.sidebar.divider()
+    st.sidebar.caption(f"App version: {config.APP_VERSION}  \n"
+                       + ("❌ Video reader missing: " + problem if problem
+                          else "✅ Video reader ready"))
 
 
 def real_games_exist():
