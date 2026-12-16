@@ -5,7 +5,7 @@ formations, shot maps, strengths and weaknesses for both teams, and a game plan 
 the matchup.
 
 ## Setup (once)
-Needs Python 3 and ffmpeg (`brew install ffmpeg`).
+Needs Python 3 and ffmpeg, the free program that reads video (Mac: `brew install ffmpeg`, Windows: `winget install ffmpeg`). The app tells you if it is missing.
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate

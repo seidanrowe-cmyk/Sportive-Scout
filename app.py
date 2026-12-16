@@ -8,7 +8,8 @@ from pathlib import Path
 import matplotlib.pyplot as plt
 import streamlit as st
 
-from src import config, drive_link, extract, file_picker, games_store, sample_data, visualize as viz
+from src import (config, drive_link, extract, file_picker, games_store, sample_data,
+                 video_check, visualize as viz)
 from src.aggregate import team_profile
 from src.analyzer import load_progress
 from src.insights import context_notes, game_plan, strengths, weaknesses
@@ -297,10 +298,11 @@ def add_game_tab():
         notes = st.text_area("Notes", key="add_notes",
                              placeholder="Rainy, star striker was out, ...")
 
+    st.markdown("#### 5. Save it")
     problems = add_game_problems(upload, existing, source, team, other, [kickoff, half_end, second])
-    for p in problems:
-        st.caption("⚠️ " + p)
-    if st.button("Save game", type="primary", disabled=bool(problems)):
+    if problems:
+        st.warning("Before you can save:\n" + "\n".join(f"- {p}" for p in problems))
+    if st.button("💾 Save game", type="primary", disabled=bool(problems)):
         with st.spinner("Saving the video..."):
             file_name = games_store.save_upload(upload) if upload else existing
         taken = {g["id"] for g in cfg["games"]}
@@ -316,7 +318,8 @@ def add_game_tab():
         game_id = games_store.add_game(entry)
         st.session_state["prep_game"] = game_id
         st.cache_data.clear()
-        st.success(f"Saved **{game_id}**: {team} in {analyzed_kit}.")
+        st.success(f"Saved **{game_id}**: {team} in {analyzed_kit}. "
+                   "Now click **Analyze this game** just below.")
 
     prepare_section()
 
@@ -471,57 +474,94 @@ def add_game_problems(upload, existing, source, team, other, times):
 
 
 def prepare_section():
-    """Step 2: turn a saved game's video into frame grids for analysis."""
+    """Step 6: the Analyze button. Turns a saved game's video into frame grids,
+    then tells the coach how Claude Code watches them."""
     st.divider()
-    st.markdown("#### Get the film ready for analysis")
-    if not config.GAMES_FILE.exists():
-        return
-    games = [g for g in config.load_config()["games"] if g["id"] not in games_store.TEMPLATE_IDS]
+    st.markdown("#### 6. Analyze the game")
+    games = []
+    if config.GAMES_FILE.exists():
+        games = [g for g in config.load_config()["games"]
+                 if g["id"] not in games_store.TEMPLATE_IDS]
     if not games:
-        st.caption("Save a game above first.")
+        st.button("▶️ Analyze this game", type="primary", disabled=True, key="prep_none")
+        st.caption("Save the game above first, then this button turns on.")
         return
-    ids = [g["id"] for g in games]
-    pick = st.session_state.get("prep_game")
-    game_id = st.selectbox("Game", ids, index=ids.index(pick) if pick in ids else len(ids) - 1,
-                           key="prep_select")
-    game = next(g for g in games if g["id"] == game_id)
-    st.caption(f"{game['analyzed_team_name']} ({game['kit_colors'].get('analyzed_team')}) vs "
-               f"{game['other_team_name']} ({game['kit_colors'].get('other_team')}), "
-               f"video `{config.video_label(game)}`")
+    game = pick_game_to_analyze(games)
     if not config.video_path(game).exists():
         st.error(f"Video not found: {config.video_label(game)}. If it's in Google Drive, "
                  "check that Google Drive is running.")
         return
-    depth = st.radio(
-        "Which version?",
-        ["Fast: best for full games", "Regular: every 4 seconds"],
-        key="prep_mode", horizontal=True,
-        help="Both look at the whole game. Fast puts 9 frames in each image and samples "
-             "every 8 seconds, so Claude looks at about 4-6x fewer images. Regular sees "
-             "more small events but takes much longer for a whole game.")
-    mode = "fast" if depth.startswith("Fast") else "regular"
-    choices = close_look_choices(game, mode)
+    problem = checked_video_problem(config.video_path(game))
+    if problem:
+        st.error(problem)
+        return
+    with st.expander("Analysis settings (optional)"):
+        depth = st.radio(
+            "Which version?",
+            ["Fast: best for full games", "Regular: every 4 seconds"],
+            key="prep_mode", horizontal=True,
+            help="Both look at the whole game. Fast puts 9 frames in each image and samples "
+                 "every 8 seconds, so Claude looks at about 4-6x fewer images. Regular sees "
+                 "more small events but takes much longer for a whole game.")
+        mode = "fast" if depth.startswith("Fast") else "regular"
+        choices = close_look_choices(game, mode)
     st.session_state["prep_choices"] = choices
     c = st.columns(2)
-    test = c[0].button("Quick test: first 5 minutes", key="prep_test")
-    full = c[1].button("Whole game", key="prep_full")
+    full = c[0].button("▶️ Analyze this game", type="primary", key="prep_full")
+    test = c[1].button("Quick test: first 5 min", key="prep_test",
+                       help="Try it on 5 minutes first to check the colors and times are right.")
     if test or full:
-        games_store.update_game(game_id, choices)
-        with st.spinner("Pulling frames out of the video. A full game takes a few minutes..."):
+        games_store.update_game(game["id"], choices)
+        with st.spinner("Cutting the video into pictures. A full game takes a few minutes..."):
             try:
                 extract.run_pass1(game, 5 if test else None, mode=mode)
             except Exception as err:          # ffmpeg missing, broken video, ...
                 st.error(f"Couldn't read the video: {err}")
                 return
-        manifest = config.FRAMES_DIR / game_id / "pass1" / "manifest.json"
-        batches = json.loads(manifest.read_text())["batches"]
-        grids = sum(len(b["grids"]) for b in batches)
-        st.success(f"Ready: {grids} frame grids in {len(batches)} batches ({mode} mode).")
-        st.markdown("**Next:** in Claude Code, say:")
-        st.code(f"log the next batch for {game_id}", language="text")
-        st.caption("Claude Code looks at each grid and logs what happens (shots, turnovers, "
-                   "shape). The report tabs fill in as batches get logged.")
-    close_look_button(game_id)
+    show_next_step(game["id"])
+    close_look_button(game["id"])
+
+
+def checked_video_problem(path):
+    """video_check.video_problem, re-run only when the file changes."""
+    stat = path.stat()
+    return _video_problem(str(path), stat.st_size, stat.st_mtime)
+
+
+@st.cache_data(show_spinner="Checking the video...")
+def _video_problem(path, size, mtime):
+    return video_check.video_problem(path)
+
+
+def pick_game_to_analyze(games):
+    """The saved game to analyze (a dropdown only when there's more than one)."""
+    ids = [g["id"] for g in games]
+    pick = st.session_state.get("prep_game")
+    index = ids.index(pick) if pick in ids else len(ids) - 1
+    if len(ids) > 1:
+        index = ids.index(st.selectbox("Which game?", ids, index=index, key="prep_select"))
+    game = games[index]
+    st.caption(f"{game['analyzed_team_name']} ({game['kit_colors'].get('analyzed_team')}) vs "
+               f"{game['other_team_name']} ({game['kit_colors'].get('other_team')}), "
+               f"video `{config.video_label(game)}`")
+    return game
+
+
+def show_next_step(game_id):
+    """After the video is cut into pictures: say plainly what happens next."""
+    manifest = config.FRAMES_DIR / game_id / "pass1" / "manifest.json"
+    if not manifest.exists():
+        return
+    batches = json.loads(manifest.read_text())["batches"]
+    grids = sum(len(b["grids"]) for b in batches)
+    st.success(f"Step 1 of 2 done: the video is cut into {grids} pictures "
+               f"({len(batches)} batches).")
+    st.markdown("**Step 2: Claude watches the pictures.** Open Claude Code (in VS Code or "
+                "the terminal, in this Sportive-Scout folder) and type:")
+    st.code(f"log the next batch for {game_id}", language="text")
+    st.caption("Claude looks at each picture and writes down shots, turnovers and shape. "
+               "Repeat that line until every batch is done; the report tabs fill in as it "
+               "goes, and **Analysis progress** shows how far along it is.")
 
 
 def close_look_choices(game, mode):
@@ -565,7 +605,7 @@ def close_look_button(game_id):
     """Pass 2: build the close-look images once the first pass has been logged."""
     if not (config.FRAMES_DIR / game_id / "pass1" / "manifest.json").exists():
         return
-    st.caption("After the first pass is logged, build the close looks:")
+    st.caption("Once every batch is logged, build the close looks of the key moments:")
     if st.button("Build close looks (pass 2)", key="prep_pass2"):
         games_store.update_game(game_id, st.session_state.get("prep_choices", {}))
         game = config.get_game(config.load_config(), game_id)

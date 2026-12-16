@@ -10,7 +10,7 @@ signed in to the coach's Google account.
 import re
 from pathlib import Path
 
-from src import config
+from src import config, video_check
 from src.games_store import VIDEO_TYPES
 
 NOT_SHARED = ("Google Drive wouldn't hand over this video. In Google Drive, right-click "
@@ -62,6 +62,13 @@ def download_video(file_id, film_dir=config.FILM_DIR, progress=None):
     name = Path(saved).name
     if Path(name).suffix.lower().lstrip(".") not in VIDEO_TYPES:
         raise DriveError(f"That link is for {name}, which isn't a video.")
+    if video_check.missing_ffmpeg():          # can't check it; the Analyze step will say why
+        return name
+    problem = video_check.video_problem(film_dir / name)
+    if problem:
+        # Delete the broken file, or the next try would think it's already downloaded.
+        (film_dir / name).unlink(missing_ok=True)
+        raise DriveError(problem + " (The broken file was deleted.)")
     return name
 
 
