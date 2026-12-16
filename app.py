@@ -3,11 +3,12 @@
 Run with:  streamlit run app.py
 """
 import json
+from pathlib import Path
 
 import matplotlib.pyplot as plt
 import streamlit as st
 
-from src import config, extract, games_store, sample_data, visualize as viz
+from src import config, drive_link, extract, file_picker, games_store, sample_data, visualize as viz
 from src.aggregate import team_profile
 from src.analyzer import load_progress
 from src.insights import context_notes, game_plan, strengths, weaknesses
@@ -238,14 +239,16 @@ def add_game_tab():
     st.markdown("#### 1. The film")
     source = st.radio("Where is the video?", FILM_SOURCES, horizontal=True, key="add_source")
     upload, existing = None, None
-    if source == FROM_FOLDER:
-        existing = film_folder_picker()
+    if source == FROM_COMPUTER:
+        existing = browse_picker()
+    elif source == FROM_DRIVE:
+        existing = drive_link_picker()
     elif source == FROM_UPLOAD:
         upload = st.file_uploader("Drop the game video here", type=games_store.VIDEO_TYPES,
                                   key="add_upload")
         st.caption("Up to 8 GB, but the whole video has to fit in your computer's memory "
-                   "while it uploads, and it gets copied. For big films, **From my film "
-                   "folder** is faster and uses no extra space.")
+                   "while it uploads, and it gets copied. For big films, **Browse my "
+                   "computer** is faster and uses no extra space.")
     else:
         videos = games_store.list_videos()
         if not videos:
@@ -318,72 +321,122 @@ def add_game_tab():
     prepare_section()
 
 
-FROM_FOLDER = "From my film folder"
+FROM_COMPUTER = "Browse my computer"
+FROM_DRIVE = "Paste a Google Drive link"
 FROM_UPLOAD = "Upload it here"
 FROM_FILM_DIR = "It's in the app's film/ folder"
-FILM_SOURCES = [FROM_FOLDER, FROM_UPLOAD, FROM_FILM_DIR]
+FILM_SOURCES = [FROM_COMPUTER, FROM_DRIVE, FROM_UPLOAD, FROM_FILM_DIR]
 
 
-def film_folder_picker():
-    """Pick a video straight from the coach's own folder (like Google Drive).
+def browse_picker():
+    """A Browse button that opens the computer's own file window.
 
-    The folder is remembered on this computer. The video is read where it is,
-    never copied, so 5-6 GB films are fine. Returns the full path as text.
+    The video is read where it is (Google Drive for desktop folder, Downloads,
+    a USB drive, ...), never copied, so any size works. Returns the full path.
     """
-    saved = games_store.load_film_folder()
-    if saved and not st.session_state.get("change_folder"):
-        st.write(f"📁 Film folder: `{saved}`")
-        if st.button("Change folder", key="change_folder_btn"):
-            st.session_state["change_folder"] = True
-            st.rerun()
-    else:
-        typed = st.text_input(
-            "Paste the location of the folder that holds your game videos",
-            value=str(saved or ""), key="folder_text",
-            placeholder="/Users/you/Library/CloudStorage/GoogleDrive-you@gmail.com/My Drive/Game film")
-        with st.expander("How do I find the folder's location?"):
-            st.markdown(FOLDER_HELP)
-        folder = games_store.clean_folder_text(typed)
-        problem = games_store.folder_problem(folder) if typed.strip() else None
-        if problem:
-            st.caption("⚠️ " + problem)
-        if st.button("Use this folder", disabled=folder is None or bool(problem)):
-            games_store.save_film_folder(folder)
-            st.session_state["change_folder"] = False
-            st.rerun()
+    if st.button("📂 Browse...", key="browse_btn"):
+        try:
+            chosen = file_picker.pick_video(games_store.load_film_folder())
+        except file_picker.PickerUnavailable as problem:
+            st.session_state["browse_problem"] = str(problem)
+        else:
+            st.session_state.pop("browse_problem", None)
+            if chosen:
+                st.session_state["browsed_video"] = str(chosen)
+                games_store.save_film_folder(chosen.parent)   # next Browse starts here
+    if st.session_state.get("browse_problem"):
+        st.error(st.session_state["browse_problem"] +
+                 " Use **Paste a Google Drive link** instead.")
+        return None
+    chosen = st.session_state.get("browsed_video")
+    if not chosen:
+        st.caption("Click **Browse...**, find the game video (for example in your Google "
+                   "Drive), and double-click it. The window may open behind your browser.")
+        return None
+    path = Path(chosen)
+    if not path.exists():
+        st.error("That video isn't there anymore. Click Browse... and pick it again.")
+        return None
+    st.success(f"🎬 **{path.name}** ({games_store.size_text(path)})")
+    st.caption("The video stays where it is; nothing is copied. If it's in Google Drive, "
+               "right-click it there and choose **Available offline**, so it doesn't have "
+               "to download while the frames are made.")
+    return str(path)
+
+
+def drive_link_picker():
+    """Paste a Google Drive share link; the app downloads the video into film/."""
+    link = st.text_input("Paste the Google Drive link", key="drive_link",
+                         placeholder="https://drive.google.com/file/d/...")
+    with st.expander("Where do I get the link?"):
+        st.markdown(DRIVE_HELP)
+    if not link.strip():
+        return None
+    parsed = drive_link.parse_link(link)
+    if not parsed:
+        st.caption("⚠️ That doesn't look like a Google Drive link. It should start with "
+                   "https://drive.google.com/")
+        return None
+    kind, drive_id = parsed
+    if kind == "folder":
+        videos = drive_folder_videos(drive_id)
+        if videos is None:
+            return None
+        if not videos:
+            st.info("No videos in that folder.")
+            return None
+        pick = st.selectbox("Pick the video", videos, format_func=lambda v: v["name"],
+                            key="drive_pick")
+        drive_id = pick["id"]
+
+    done = st.session_state.setdefault("drive_downloads", {})
+    if drive_id in done and (config.FILM_DIR / done[drive_id]).exists():
+        st.success(f"🎬 **{done[drive_id]}** is downloaded and ready.")
+        return done[drive_id]
+    st.caption("The app copies the video into its film/ folder. A 5 GB film can take "
+               "10-30 minutes on home internet. Keep this page open while it downloads; "
+               "if it stops, click the button again and it picks up where it left off.")
+    if st.button("⬇️ Get the video", key="drive_get"):
+        bar = st.progress(0.0, text="Starting the download...")
+
+        def show(done_bytes, total):
+            if total:
+                bar.progress(min(done_bytes / total, 1.0),
+                             text=f"Downloading: {done_bytes / 1024 ** 3:.1f} of "
+                                  f"{total / 1024 ** 3:.1f} GB")
+        try:
+            name = drive_link.download_video(drive_id, progress=show)
+        except drive_link.DriveError as problem:
+            bar.empty()
+            st.error(str(problem))
+            return None
+        done[drive_id] = name
+        st.rerun()
+    return None
+
+
+@st.cache_data(ttl=600, show_spinner="Looking in the folder...")
+def _drive_folder(folder_id):
+    return drive_link.list_folder_videos(folder_id)
+
+
+def drive_folder_videos(folder_id):
+    """The folder's videos, or None (with a message shown) if Drive said no."""
+    try:
+        return _drive_folder(folder_id)
+    except drive_link.DriveError as problem:
+        st.error(str(problem))
         return None
 
-    problem = games_store.folder_problem(saved)
-    if problem:
-        st.error(problem)
-        return None
-    videos = games_store.list_folder_videos(saved)
-    if not videos:
-        st.info("No videos found in that folder (or the 2 levels of folders inside it). "
-                "Add one, then refresh this page.")
-        return None
-    choice = st.selectbox(
-        "Pick the video", videos, key="add_folder_video",
-        format_func=lambda p: f"{p.relative_to(saved)}  ({games_store.size_text(p)})")
-    st.caption("The video stays where it is; nothing is copied. With Google Drive, "
-               "right-click the video and choose **Available offline** first, so frames "
-               "come out at full speed.")
-    return str(choice)
 
+DRIVE_HELP = """
+1. Open [Google Drive](https://drive.google.com) and find the game video
+   (or the folder of game videos).
+2. Right-click it and click **Share**.
+3. Under **General access**, change *Restricted* to **Anyone with the link**.
+4. Click **Copy link**, then paste it in the box above.
 
-FOLDER_HELP = """
-**Google Drive for desktop** puts your Drive in a folder on your computer.
-Find your game-film folder in it, then:
-
-- **Mac:** in Finder, right-click the folder, hold the **Option** key, and click
-  **Copy "…" as Pathname**. It usually looks like
-  `/Users/you/Library/CloudStorage/GoogleDrive-you@gmail.com/My Drive/Game film`.
-- **Windows:** in File Explorer, hold **Shift**, right-click the folder, and click
-  **Copy as path**. It usually looks like `G:\\My Drive\\Game film`.
-
-Paste it in the box above and click **Use this folder**. The app remembers it on
-this computer, so you only do this once. Any other folder works too (a USB drive,
-Downloads, ...).
+A folder link lists the videos in it so you can pick one.
 """
 
 
