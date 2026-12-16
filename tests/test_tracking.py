@@ -226,3 +226,63 @@ def test_merge_boxes_keeps_best_of_overlapping():
     boxes = [(10, 10, 20, 40, 0.9), (12, 11, 20, 40, 0.6), (100, 10, 20, 40, 0.5)]
     assert detector.merge_boxes(boxes) == [(10.0, 10.0, 20.0, 40.0, 0.9),
                                            (100.0, 10.0, 20.0, 40.0, 0.5)]
+
+
+# ---------- one-click Analyze: Claude's part reuses answers and keeps to the price ----------
+
+def _fake_pass2(tmp_path, monkeypatch, windows):
+    """Patch the picture making so prepare_close_looks runs without video."""
+    from src import analyzer
+    monkeypatch.setattr(config, "LOGS_DIR", tmp_path / "logs")
+    monkeypatch.setattr(config, "FRAMES_DIR", tmp_path / "frames")
+    built = []
+
+    def fake_run_pass2(game, fast_sources=None, windows=None, **_):
+        built.append(windows)
+        folder = tmp_path / "frames" / game["id"] / "pass2"
+        folder.mkdir(parents=True, exist_ok=True)
+        batches = [{"batch": i, "window": ["00:10", "00:30"], "why": w["why"],
+                    "grids": [{"grid": "x.jpg", "cells": []}]}
+                   for i, w in enumerate(windows, start=1)]
+        (folder / "manifest.json").write_text(json.dumps(
+            {"batches": batches, "windows": windows}))
+    monkeypatch.setattr(extract, "run_pass2", fake_run_pass2)
+    monkeypatch.setattr(extract, "pass2_windows", lambda *a, **k: windows["now"])
+    return built, analyzer
+
+
+def test_close_looks_reuse_answers_until_the_moments_change(tmp_path, monkeypatch):
+    windows = {"now": [{"start": 10.0, "end": 30.0, "why": ["goal"]}]}
+    built, analyzer = _fake_pass2(tmp_path, monkeypatch, windows)
+    game = make_game("auto2")
+    auto_analysis.prepare_close_looks(game)
+    analyzer.save_entries("auto2", 2, 1, [], 1)          # Claude finished moment 1
+    auto_analysis.prepare_close_looks(game)              # same moments: kept
+    assert len(built) == 1
+    assert analyzer.load_progress("auto2")["pass2"]["done_batches"] == [1]
+    windows["now"] = [{"start": 50.0, "end": 70.0, "why": ["coach"]}]
+    found = auto_analysis.prepare_close_looks(game)      # new moments: start over
+    assert len(built) == 2 and found["moments"] == 1
+    assert "pass2" not in analyzer.load_progress("auto2")
+
+
+def test_send_close_looks_stops_at_the_price_shown(tmp_path, monkeypatch):
+    many = [{"start": float(i * 40), "end": float(i * 40 + 20), "why": ["sound"]}
+            for i in range(auto_analysis.MAX_CLOSE_LOOKS)]
+    built, analyzer = _fake_pass2(tmp_path, monkeypatch, {"now": many})
+    game = make_game("auto3")
+    auto_analysis.prepare_close_looks(game)
+    manifest_path = tmp_path / "frames" / "auto3" / "pass2" / "manifest.json"
+    manifest = json.loads(manifest_path.read_text())
+    for b in manifest["batches"]:                        # every moment needs 4 pictures
+        b["grids"] = b["grids"] * 4
+    manifest_path.write_text(json.dumps(manifest))
+    sent = []
+    monkeypatch.setattr(claude_api, "ApiAnalyzer", lambda key: type(
+        "A", (), {"spent": lambda self: 0.0})())
+    monkeypatch.setattr(analyzer, "save_batch", lambda g, p, b, api: sent.append(b))
+    result = auto_analysis.send_close_looks(game, "sk-test", lambda s, t: None)
+    cost = claude_api.estimate_cost(4 * len(sent), len(sent))
+    assert 0 < len(sent) < auto_analysis.MAX_CLOSE_LOOKS
+    assert cost <= auto_analysis.max_close_look_cost()
+    assert result["sent"] == len(sent)

@@ -32,7 +32,10 @@ Coaches have no Claude Code or VS Code, so the app analyzes games itself
 - **Optional:** with an Anthropic API key (sidebar Settings, saved in git-ignored
   local_settings.yaml, or env/secrets `ANTHROPIC_API_KEY`), `src/claude_api.py`
   `ApiAnalyzer` sends Pass 2 key-moment grids to Claude (claude-opus-5-5) and the
-  answers are saved like any log. The app shows the price first; max 40 moments.
+  answers are saved like any log. One click does both: Analyze runs the tracking,
+  then (if a key is set and the box is ticked) Claude, with one progress bar. The
+  price cap ($3.44, max 40 moments) shows by the button and send_close_looks never
+  goes over it; unchanged moments reuse saved answers (never paid twice).
 - Never call the API without the key the coach typed, and never send film anywhere
   else.
 - `ManualClaudeCodeAnalyzer` (Claude Code logging grids by hand, below) still works

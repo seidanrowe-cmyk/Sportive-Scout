@@ -232,13 +232,30 @@ def _write_pass1_manifest(game, observations, entries):
 MAX_CLOSE_LOOKS = 40       # most key moments sent to Claude per game (keeps the cost known)
 
 
+GRIDS_PER_LOOK = 2         # most moments are one picture; merged ones can be two
+
+
+def max_close_look_cost():
+    """The most Claude's part can cost for one game (US$), shown before Analyze."""
+    from src import claude_api
+    return claude_api.estimate_cost(MAX_CLOSE_LOOKS * GRIDS_PER_LOOK, MAX_CLOSE_LOOKS)
+
+
 def prepare_close_looks(game):
     """Find the key moments and build their pictures (free, no Claude yet).
 
-    Returns {"moments", "grids", "cost"} so the coach sees the price first.
+    If the moments are the same as last time, the old pictures and Claude's
+    finished answers are kept (nothing is paid for twice). If they changed
+    (new film, new settings, a quick test followed by the full game), the old
+    answers are dropped and the pictures are made again.
+    Returns {"moments", "grids", "cost", "why"}.
     """
     from src import claude_api
-    extract.run_pass2(game, fast_sources=True, max_windows=MAX_CLOSE_LOOKS)
+    windows = extract.pass2_windows(game, fast_sources=True, max_windows=MAX_CLOSE_LOOKS)
+    if _saved_windows(game["id"]) != json.loads(json.dumps(windows)):
+        analyzer.replace_pass_log(game["id"], 2, [], 0)
+        analyzer.clear_progress(game["id"], 2)
+        extract.run_pass2(game, fast_sources=True, windows=windows)
     manifest = analyzer.load_manifest(game["id"], 2)
     grids = sum(len(b["grids"]) for b in manifest["batches"])
     return {"moments": len(manifest["batches"]), "grids": grids,
@@ -246,22 +263,36 @@ def prepare_close_looks(game):
             "why": [b["why"] for b in manifest["batches"]]}
 
 
+def _saved_windows(game_id):
+    """The key-moment windows of the last Pass 2 pictures, or None."""
+    path = config.FRAMES_DIR / game_id / "pass2" / "manifest.json"
+    if not path.exists():
+        return None
+    return json.loads(path.read_text()).get("windows")
+
+
 def send_close_looks(game, api_key, progress=None):
-    """Send every key moment not done yet to Claude; save after each one."""
+    """Send every key moment not done yet to Claude; save after each one.
+    Stops before going over max_close_look_cost(), the price shown to the coach."""
     from src import claude_api
     progress = progress or (lambda share, text: print(f"{share:5.0%} {text}"))
     api = claude_api.ApiAnalyzer(api_key)
     manifest = analyzer.load_manifest(game["id"], 2)
     total = len(manifest["batches"])
     done = set(analyzer.load_progress(game["id"]).get("pass2", {}).get("done_batches", []))
+    budget, planned, sent = max_close_look_cost(), 0.0, 0
     for i, batch in enumerate(manifest["batches"], start=1):
+        planned += claude_api.estimate_cost(len(batch["grids"]), 1)
+        if planned > budget:
+            break
         if batch["batch"] in done:
             continue
         progress((i - 1) / total, f"Claude is looking at key moment {i} of {total} "
                                   f"({', '.join(batch['why'])}, {batch['window'][0]})")
         analyzer.save_batch(game, 2, batch["batch"], api)
+        sent += 1
     progress(1.0, "Done")
-    return {"moments": total, "spent": api.spent()}
+    return {"moments": total, "sent": sent, "spent": api.spent()}
 
 
 def _add_covers(raw, cells, observations):

@@ -223,7 +223,7 @@ def progress_tab(cfg, sample):
             if state:
                 done, total = len(state["done_batches"]), state["total_batches"]
                 st.progress(done / total if total else 0,
-                            text=f"Claude's close look: {done}/{total} key moments")
+                            text=f"Claude: {done}/{total} key moments looked at")
 
 
 # ---------- add a game tab ----------
@@ -494,6 +494,7 @@ def prepare_section():
     if problem:
         st.error(problem)
         return
+    key = api_key()
     with st.expander("Analysis settings (optional)"):
         depth = st.radio(
             "Which version?",
@@ -504,29 +505,38 @@ def prepare_section():
                  "seconds: more turnovers and presses are caught, but it takes about twice "
                  "as long.")
         mode = "fast" if depth.startswith("Fast") else "regular"
-        choices = close_look_choices(game, mode)
+        quick = st.checkbox("Quick test: only the first 5 minutes", key="prep_quick",
+                            help="About a minute. Handy to check the team colors and times "
+                                 "are right before a full game.")
+        choices = close_look_choices(game, mode) if key else {}
     st.session_state["prep_choices"] = choices
-    c = st.columns(2)
-    full = c[0].button("▶️ Analyze this game", type="primary", key="prep_full")
-    test = c[1].button("Quick test: first 5 min", key="prep_test",
-                       help="Try 5 minutes first (about a minute) to check the team colors "
-                            "and times are right.")
-    if test or full:
-        games_store.update_game(game["id"], choices)
-        game = config.get_game(config.load_config(), game["id"])
-        run_analysis(game, mode, 5 if test else None)
+    use_claude = False
+    if key:
+        use_claude = st.checkbox(
+            f"Also let Claude look at the key moments (shots, set pieces, crosses): about "
+            f"${auto_analysis.max_close_look_cost():.2f} at most on your Anthropic account",
+            value=True, key="prep_claude")
+    else:
+        st.caption("Free. Want shots, set pieces and crosses too? Add an Anthropic API key "
+                   "under **Settings** in the sidebar.")
+    if st.button("▶️ Analyze this game", type="primary", key="prep_full"):
+        if choices:
+            games_store.update_game(game["id"], choices)
+            game = config.get_game(config.load_config(), game["id"])
+        run_analysis(game, mode, 5 if quick else None, key if use_claude else None)
     show_results(game["id"])
-    close_look_section(game)
 
 
-def run_analysis(game, mode, minutes):
-    """Run the free tracking with a progress bar; keep the result for show_results."""
+def run_analysis(game, mode, minutes, claude_key=None):
+    """One click does it all: free tracking, then (with a key) Claude's look at the
+    key moments, with one progress bar. The report tabs are filled in at the end."""
     bar = st.progress(0.0, text="Starting...")
     st.caption("Keep this page open. If it stops (or you close it), press Analyze again: "
                "it picks up where it left off.")
+    tracking_share = 0.8 if claude_key else 1.0
 
-    def progress(share, text):
-        bar.progress(min(max(share, 0.0), 1.0), text=text)
+    def progress(share, text, start=0.0, size=tracking_share):
+        bar.progress(min(max(start + share * size, 0.0), 1.0), text=text)
     try:
         summary = auto_analysis.run(game, mode, minutes, progress)
     except (auto_analysis.AnalysisError, DetectorUnavailable) as err:
@@ -537,9 +547,30 @@ def run_analysis(game, mode, minutes):
         bar.empty()
         st.error(f"Couldn't analyze the video: {err}")
         return
+    if claude_key:
+        summary["claude"] = claude_step(game, claude_key, lambda share, text: progress(
+            share, text, start=tracking_share, size=1 - tracking_share))
     st.session_state[f"summary_{game['id']}"] = summary
     st.cache_data.clear()
     st.rerun()          # redraw the report tabs (drawn before the analysis ran) with the new log
+
+
+def claude_step(game, key, progress):
+    """Claude's look at the key moments. A problem here never loses the free analysis:
+    it comes back as {"error": "..."} and is shown with the results."""
+    progress(0.0, "Finding the key moments...")
+    try:
+        found = auto_analysis.prepare_close_looks(game)
+        if not found["moments"]:
+            return {"moments": 0, "spent": 0.0}
+        return auto_analysis.send_close_looks(game, key, progress)
+    except claude_api.ApiKeyProblem as err:
+        return {"error": str(err)}
+    except ValueError as err:        # Claude wrote something the log can't use
+        return {"error": f"One answer from Claude couldn't be used ({err}). Press Analyze "
+                         "again to retry; finished moments are kept."}
+    except Exception as err:
+        return {"error": f"Claude's part stopped: {err}. Press Analyze again to retry."}
 
 
 def show_results(game_id):
@@ -556,6 +587,16 @@ def show_results(game_id):
         c[1].metric("Ball found", f"{summary['ball_seen_share']:.0%}")
         c[2].metric("Turnovers", summary["turnovers"])
         c[3].metric("Presses", summary["presses"])
+        claude = summary.get("claude")
+        if claude and claude.get("error"):
+            st.warning(f"The free analysis is done, but Claude's part didn't finish: "
+                       f"{claude['error']}")
+        elif claude and claude["moments"]:
+            st.info(f"Claude also looked at {claude['moments']} key moments (cost about "
+                    f"${claude['spent']:.2f}): shots, set pieces and crosses are in the report.")
+        elif claude:
+            st.info("Claude had no key moments to look at. Add goal times or your own "
+                    "times in the settings to give it some.")
         if summary["kits_look_alike"]:
             st.warning("The two kits look alike on this film, so some players may be put on "
                        "the wrong team. Check the picture below.")
@@ -564,53 +605,6 @@ def show_results(game_id):
                     "red boxes the other team, gray boxes referees and goalkeepers. If the "
                     "colors are swapped, fix the kit colors above and analyze again.")
         st.image(str(check), width="stretch")
-
-
-def close_look_section(game):
-    """Optional: Claude looks closely at the key moments (needs an API key)."""
-    if not (config.LOGS_DIR / f"{game['id']}.json").exists():
-        return
-    st.markdown("#### 7. Optional: a closer look by Claude")
-    st.caption("Free tracking can't see shots, crosses or set pieces. With an Anthropic API "
-               "key (Settings, in the sidebar), Claude looks at the key moments (goals, your "
-               "own times, loud crowd moments, replays and your focus areas) and adds them. "
-               "You see the price before anything is sent.")
-    key = api_key()
-    if not key:
-        st.info("No API key yet. Add one under **Settings** in the sidebar to turn this on.")
-        return
-    if st.button("🔎 Find the key moments", key="cl_find"):
-        games_store.update_game(game["id"], st.session_state.get("prep_choices", {}))
-        game = config.get_game(config.load_config(), game["id"])
-        with st.spinner("Finding key moments and making their pictures..."):
-            st.session_state[f"close_{game['id']}"] = auto_analysis.prepare_close_looks(game)
-    found = st.session_state.get(f"close_{game['id']}")
-    if not found:
-        return
-    if not found["moments"]:
-        st.info("No key moments found. Add goal times or your own times in the settings.")
-        return
-    st.write(f"Found **{found['moments']} key moments**. Sending them to Claude costs about "
-             f"**${found['cost']:.2f}** on your Anthropic account.")
-    if st.button(f"Send {found['moments']} moments to Claude", type="primary", key="cl_send"):
-        bar = st.progress(0.0, text="Starting...")
-        try:
-            result = auto_analysis.send_close_looks(
-                game, key, lambda share, text: bar.progress(share, text=text))
-        except claude_api.ApiKeyProblem as err:
-            st.error(str(err))
-            return
-        except ValueError as err:        # Claude wrote something the log can't use
-            st.error(f"One answer from Claude couldn't be used ({err}). Press the button "
-                     "again to retry; finished moments are kept.")
-            return
-        st.session_state[f"close_done_{game['id']}"] = result
-        st.cache_data.clear()
-        st.rerun()
-    result = st.session_state.get(f"close_done_{game['id']}")
-    if result:
-        st.success(f"Claude looked at {result['moments']} key moments (cost about "
-                   f"${result['spent']:.2f}). Shots, set pieces and crosses are in the report.")
 
 
 def api_key():
@@ -633,7 +627,7 @@ def settings_sidebar():
     """Sidebar settings: the optional Claude API key."""
     with st.sidebar.expander("⚙️ Settings"):
         st.markdown("**Claude API key (optional)**")
-        st.caption("Only needed for Claude's closer look at key moments. Everything else is "
+        st.caption("Only needed for Claude's look at key moments (shots, set pieces, crosses). Everything else is "
                    "free. Get a key at [console.anthropic.com](https://console.anthropic.com) "
                    "(API keys); it's billed by use, separate from a Claude Pro plan.")
         saved = games_store.load_local_setting("anthropic_api_key")
@@ -675,8 +669,8 @@ def pick_game_to_analyze(games):
 
 
 def close_look_choices(game, mode):
-    """What gets a close look in Pass 2: focus areas, the coach's own times, sound."""
-    st.markdown("**What should get a closer look?**")
+    """What Claude looks at closely: focus areas, the coach's own times, sound."""
+    st.markdown("**What should Claude look at closely?**")
     labels = {"shots": "Shots", "set_pieces": "Set pieces", "turnovers": "Turnovers",
               "pressing": "Pressing", "counters": "Counter attacks",
               "crosses_long_balls": "Crosses and long balls"}

@@ -281,6 +281,13 @@ def replace_pass_log(game_id, pass_no, entries, total_batches):
     progress_path(game_id).write_text(json.dumps(progress, indent=2))
 
 
+def clear_progress(game_id, pass_no):
+    """Forget which batches of a pass are done (its pictures were made again)."""
+    progress = load_progress(game_id)
+    progress.pop(f"pass{pass_no}", None)
+    progress_path(game_id).write_text(json.dumps(progress, indent=2))
+
+
 def _write_log(game_id, entries):
     config.LOGS_DIR.mkdir(exist_ok=True)
     log = sorted(entries, key=lambda e: (e["video_seconds"], e["source"]))
