@@ -8,8 +8,8 @@ from pathlib import Path
 import matplotlib.pyplot as plt
 import streamlit as st
 
-from src import (auto_analysis, claude_api, config, drive_link, file_picker, games_store,
-                 sample_data, video_check, visualize as viz)
+from src import (auto_analysis, claude_api, coach_summary, config, drive_link, file_picker,
+                 games_store, sample_data, video_check, visualize as viz)
 from src.detector import DetectorUnavailable
 from src.aggregate import team_profile
 from src.analyzer import load_progress
@@ -48,6 +48,40 @@ def show(fig):
 
 
 # ---------- team tab ----------
+
+# ---------- summary tab (what a coach reads first) ----------
+
+SUMMARY_ICON = {"use": "🎯", "watch": "⚠️", "fix": "🛠️"}
+
+
+def summary_tab(us, them):
+    summary = coach_summary.build(us, them)
+    st.subheader(f"{us['team']} vs {them['team']}")
+    st.caption("The three things that matter most from the film, and one drill for this "
+               "week. The other tabs have the full detail.")
+    if not summary["takeaways"]:
+        st.info("Nothing clear enough to call yet. Analyze more film of both teams, "
+                "then come back here.")
+        return
+    for i, t in enumerate(summary["takeaways"], start=1):
+        with st.container(border=True):
+            st.markdown(f"{SUMMARY_ICON[t['kind']]} **{t['label'].upper()}**")
+            st.markdown(f"#### {i}. {t['title']}")
+            st.write(t["action"])
+            film = (f" · Check on film at {', '.join(t['timestamps'])}"
+                    if t["timestamps"] else "")
+            st.caption(coach_summary.times_seen(t) + film)
+    d = summary["drill"]
+    if d:
+        with st.container(border=True):
+            st.markdown(f"🏃 **DRILL THIS WEEK** · {d['minutes']} min")
+            st.markdown(f"#### {d['name']}")
+            st.caption(d["why"])
+            st.markdown(f"**Set up:** {d['setup']}  \n**How it works:** {d['how']}  \n"
+                        f"**Coaching point:** {d['point']}")
+    st.download_button("Download this summary", coach_summary.markdown(us, them, summary),
+                       file_name="coach_summary.md", icon="📄")
+
 
 def team_tab(p, label):
     st.subheader(f"{p['team']} ({label})")
@@ -739,20 +773,22 @@ def main():
     st.sidebar.caption("Fields are drawn with the team attacking left → right; "
                        "the top touchline is their left side.")
 
-    tabs = st.tabs([f"🔵 {us['team']} (you)", f"🔴 {them['team']} (opponent)",
+    tabs = st.tabs(["⭐ Summary", f"🔵 {us['team']} (you)", f"🔴 {them['team']} (opponent)",
                     "📋 Game plan", "➕ Add a game", "⚙️ Analysis progress"])
     with tabs[0]:
-        team_tab(us, "your team")
+        summary_tab(us, them)
     with tabs[1]:
-        team_tab(them, "opponent")
+        team_tab(us, "your team")
     with tabs[2]:
-        plan_tab(us, them, sample)
+        team_tab(them, "opponent")
     with tabs[3]:
+        plan_tab(us, them, sample)
+    with tabs[4]:
         if sample:
             st.info("Switch to *My games* in the sidebar to add your own film.")
         else:
             add_game_tab()
-    with tabs[4]:
+    with tabs[5]:
         progress_tab(cfg, sample)
 
 
