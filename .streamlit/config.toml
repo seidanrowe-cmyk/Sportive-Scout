@@ -23,6 +23,8 @@ textColor = "#0b0b0b"
 gatherUsageStats = false
 
 [server]
+# Only this computer can open the app (not others on the same Wi-Fi).
+address = "localhost"
 # Don't ask for an email address in the terminal the first time the app starts.
 showEmailPrompt = false
 # Game film is big. Allow uploads up to 8 GB (Streamlit's default is 200 MB).
