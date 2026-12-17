@@ -4,12 +4,18 @@ Soccer film analysis: upload your team's game and your opponent's game, get heat
 formations, shot maps, strengths and weaknesses for both teams, and a game plan for
 the matchup.
 
-## Setup (once)
-Needs Python 3. ffmpeg (the free program that reads video) comes with `pip install -r requirements.txt`, so there's nothing else to install.
+## Easiest way to start (no typing)
+Install Python from [python.org](https://www.python.org/downloads/), then double-click
+**Start Sportive Scout (Mac).command** or **Start Sportive Scout (Windows).bat**. The
+first start sets everything up inside this folder; after that it opens in seconds.
+[COACH_GUIDE.md](COACH_GUIDE.md) walks through it in plain language.
+
+## Setup by hand (once)
+Needs Python 3.10 to 3.14. ffmpeg (the free program that reads video) comes with `pip install -r requirements.txt`, so there's nothing else to install.
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
-pip install -r requirements.txt
+pip install -r requirements-dev.txt   # requirements.txt alone if you won't run the tests
 ```
 
 ## Try the app with fake demo data
