@@ -292,7 +292,8 @@ def send_close_looks(game, api_key, progress=None):
         analyzer.save_batch(game, 2, batch["batch"], api)
         sent += 1
     progress(1.0, "Done")
-    return {"moments": total, "sent": sent, "spent": api.spent()}
+    return {"moments": total, "sent": sent, "spent": api.spent(),
+            "skipped": getattr(api, "declined", 0) + getattr(api, "unreadable", 0)}
 
 
 def _add_covers(raw, cells, observations):

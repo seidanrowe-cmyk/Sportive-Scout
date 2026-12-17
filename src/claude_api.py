@@ -138,7 +138,10 @@ class ApiAnalyzer(Analyzer):
         self.anthropic = anthropic
         self.client = anthropic.Anthropic(api_key=api_key.strip())
         self.model = model
-        self.usage = {"input_tokens": 0, "output_tokens": 0}
+        self.usage = {"input_tokens": 0, "output_tokens": 0,
+                      "cache_read_input_tokens": 0, "cache_creation_input_tokens": 0}
+        self.declined = 0        # moments Claude wouldn't look at (safety check)
+        self.unreadable = 0      # answers that came back cut off or not as JSON
 
     def analyze_batch(self, game, pass_no, batch):
         content = []
@@ -149,9 +152,17 @@ class ApiAnalyzer(Analyzer):
                 "data": base64.standard_b64encode(data).decode()}})
         content.append({"type": "text", "text": game_context(game, batch)})
         response = self._send(content)
+        if response.stop_reason == "refusal":
+            # Claude (and the fallback model) declined this moment. Skip it and go on;
+            # the free tracking analysis still covers this part of the game.
+            self.declined += 1
+            return []
         text = "".join(b.text for b in response.content if b.type == "text")
         valid = {c["timestamp"] for g in batch["grids"] for c in g["cells"]}
-        return clean_entries(parse_entries(text), valid)
+        entries = parse_entries(text)
+        if not entries:
+            self.unreadable += 1
+        return clean_entries(entries, valid)
 
     def _send(self, content):
         a = self.anthropic
@@ -162,7 +173,10 @@ class ApiAnalyzer(Analyzer):
                 betas=["server-side-fallback-2026-07-01"],
                 fallbacks="default",          # if a request is declined, another model retries it
                 output_config={"effort": "medium"},
-                system=INSTRUCTIONS,
+                # The instructions are the same for every moment, so cache them:
+                # repeat reads of a cached prompt cost a tenth of the normal price.
+                system=[{"type": "text", "text": INSTRUCTIONS,
+                         "cache_control": {"type": "ephemeral"}}],
                 messages=[{"role": "user", "content": content}],
             ) as stream:
                 response = stream.get_final_message()
@@ -183,11 +197,17 @@ class ApiAnalyzer(Analyzer):
                                     "console.anthropic.com, then try again.") from error
             raise ApiKeyProblem(f"Claude returned an error ({error.status_code}). Try again "
                                 "later; finished moments are kept.") from error
-        self.usage["input_tokens"] += response.usage.input_tokens
-        self.usage["output_tokens"] += response.usage.output_tokens
+        u = response.usage
+        self.usage["input_tokens"] += u.input_tokens
+        self.usage["output_tokens"] += u.output_tokens
+        self.usage["cache_read_input_tokens"] += getattr(u, "cache_read_input_tokens", 0) or 0
+        self.usage["cache_creation_input_tokens"] += getattr(u, "cache_creation_input_tokens", 0) or 0
         return response
 
     def spent(self):
         """US$ spent so far by this analyzer (from Claude's own token counts)."""
-        return (self.usage["input_tokens"] / 1e6 * PRICE_IN_PER_M
-                + self.usage["output_tokens"] / 1e6 * PRICE_OUT_PER_M)
+        u = self.usage
+        return (u["input_tokens"] / 1e6 * PRICE_IN_PER_M
+                + u["cache_creation_input_tokens"] / 1e6 * PRICE_IN_PER_M * 1.25
+                + u["cache_read_input_tokens"] / 1e6 * PRICE_IN_PER_M * 0.10
+                + u["output_tokens"] / 1e6 * PRICE_OUT_PER_M)

@@ -11,6 +11,8 @@ detail. Boxes found twice where tiles overlap are merged.
 
 Speed: about 0.5-1 second per frame on a normal laptop.
 """
+import hashlib
+import time
 import urllib.request
 from pathlib import Path
 
@@ -22,6 +24,10 @@ MODEL_URL = ("https://github.com/Megvii-BaseDetection/YOLOX/releases/download/"
              "0.1.1rc0/yolox_s.onnx")
 MODEL_PATH = config.ROOT / "models" / "yolox_s.onnx"
 MODEL_MIN_BYTES = 30_000_000        # a smaller file means the download broke
+# Fingerprint of the exact model file this app was tested with. A file that doesn't
+# match was damaged in the download (or swapped), so it is thrown away and fetched again.
+MODEL_SHA256 = "c5c2d13e59ae883e6af3b45daea64af4833a4951c92d116ec270d9ddbe998063"
+DOWNLOAD_TRIES = 3
 
 PERSON, BALL = 0, 32                # COCO class numbers used by the model
 PERSON_MIN_SCORE = 0.3
@@ -35,10 +41,48 @@ class DetectorUnavailable(RuntimeError):
     """The model can't be loaded; the message says why in plain words."""
 
 
+def file_sha256(path):
+    digest = hashlib.sha256()
+    with open(path, "rb") as f:
+        while chunk := f.read(1 << 20):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
 def ensure_model(progress=None):
-    """Download the model once. Returns its path."""
+    """Download the model once (checking its fingerprint). Returns its path."""
     if MODEL_PATH.exists() and MODEL_PATH.stat().st_size >= MODEL_MIN_BYTES:
-        return MODEL_PATH
+        if file_sha256(MODEL_PATH) == MODEL_SHA256:
+            return MODEL_PATH
+        MODEL_PATH.unlink()               # damaged copy: fetch a fresh one
+    MODEL_PATH.parent.mkdir(exist_ok=True)
+    partial = MODEL_PATH.with_suffix(".part")
+    last_error = None
+    for attempt in range(DOWNLOAD_TRIES):
+        try:
+            _download(partial, progress)
+            if file_sha256(partial) == MODEL_SHA256:
+                partial.replace(MODEL_PATH)
+                return MODEL_PATH
+            last_error = "the file arrived damaged"
+        except OSError as error:
+            last_error = error
+        partial.unlink(missing_ok=True)
+        time.sleep(2 * (attempt + 1))
+    raise DetectorUnavailable(
+        "Couldn't download the player-finding model (35 MB) from GitHub. Check the "
+        f"internet connection and try again. ({last_error})")
+
+
+def _download(partial, progress):
+    with urllib.request.urlopen(MODEL_URL, timeout=180) as response, open(partial, "wb") as out:
+        total = int(response.headers.get("Content-Length") or 0)
+        done = 0
+        while chunk := response.read(1 << 20):
+            out.write(chunk)
+            done += len(chunk)
+            if progress and total:
+                progress(done / total)
     MODEL_PATH.parent.mkdir(exist_ok=True)
     partial = MODEL_PATH.with_suffix(".part")
     try:

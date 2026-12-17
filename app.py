@@ -592,8 +592,12 @@ def show_results(game_id):
             st.warning(f"The free analysis is done, but Claude's part didn't finish: "
                        f"{claude['error']}")
         elif claude and claude["moments"]:
-            st.info(f"Claude also looked at {claude['moments']} key moments (cost about "
+            looked = claude.get("sent", claude["moments"])
+            st.info(f"Claude also looked at {looked} key moments (cost about "
                     f"${claude['spent']:.2f}): shots, set pieces and crosses are in the report.")
+            if claude.get("skipped"):
+                st.caption(f"{claude['skipped']} moment(s) came back without a usable answer, "
+                           "so the report uses the free tracking there instead.")
         elif claude:
             st.info("Claude had no key moments to look at. Add goal times or your own "
                     "times in the settings to give it some.")
