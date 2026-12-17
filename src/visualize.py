@@ -15,15 +15,32 @@ from matplotlib.patches import Arc, Circle, Rectangle
 
 from src.aggregate import share
 
-# Colors (validated reference palette, light mode)
-SURFACE = "#fcfcfb"
-LINE = "#c9c8c2"
-TEXT = "#0b0b0b"
-TEXT_2 = "#52514e"
+# Colors. Blue is our team / the one accent, orange the opponent: a pair people
+# with red-green color blindness can still tell apart. Two palettes, so charts
+# match the app's light or dark theme; saved PNG reports always use light.
+LIGHT = {"SURFACE": "#fcfcfb", "LINE": "#c9c8c2", "TEXT": "#0b0b0b", "TEXT_2": "#52514e",
+         "GRAY": "#a3a29b", "ON_STRONG": "white",
+         "BLUES": ["#eef4fc", "#86b6ef", "#2a78d6", "#0d366b"],
+         "ORANGES": ["#fdf0ea", "#f2a07f", "#eb6834", "#8a3410"]}
+DARK = {"SURFACE": "#111820", "LINE": "#3b4552", "TEXT": "#eceef1", "TEXT_2": "#a7afba",
+        "GRAY": "#5d6773", "ON_STRONG": "#0b0b0b",
+        "BLUES": ["#16212d", "#1f4f8c", "#3d8ae6", "#b5d5fa"],
+        "ORANGES": ["#22191a", "#8a3a18", "#eb6834", "#f8c6ad"]}
 BLUE, ORANGE, AQUA = "#2a78d6", "#eb6834", "#1baf7a"
-GRAY = "#a3a29b"
-BLUES = LinearSegmentedColormap.from_list("blues", ["#eef4fc", "#86b6ef", "#2a78d6", "#0d366b"])
-ORANGES = LinearSegmentedColormap.from_list("oranges", ["#fdf0ea", "#f2a07f", "#eb6834", "#8a3410"])
+
+
+def use_theme(dark=False):
+    """Switch every chart drawn after this call to the light or dark palette."""
+    pal = DARK if dark else LIGHT
+    g = globals()
+    for key in ("SURFACE", "LINE", "TEXT", "TEXT_2", "GRAY", "ON_STRONG"):
+        g[key] = pal[key]
+    g["BLUES"] = LinearSegmentedColormap.from_list("blues", pal["BLUES"])
+    g["ORANGES"] = LinearSegmentedColormap.from_list("oranges", pal["ORANGES"])
+    g["DARK_MODE"] = dark
+
+
+use_theme(False)
 
 LENGTH, WIDTH = 105, 68     # pitch size in meters, for drawing
 
@@ -68,8 +85,9 @@ def _figure(title=None):
 
 # ---------- heat maps ----------
 
-def heat_map(grid, title, cmap=BLUES, unit="% of frames"):
+def heat_map(grid, title, cmap=None, unit="% of frames"):
     """6x4 zone heat map with the share of frames written in each zone."""
+    cmap = cmap or BLUES
     fig, ax = _figure(title)
     total = grid.sum()
     if total == 0:
@@ -85,14 +103,15 @@ def heat_map(grid, title, cmap=BLUES, unit="% of frames"):
             dark = value > pct.max() * 0.55
             ax.text((col + 0.5) * zw, (row + 0.5) * zh, f"{value:.0f}%",
                     ha="center", va="center", fontsize=9,
-                    color="white" if dark else TEXT_2)
+                    color=ON_STRONG if dark else TEXT_2)
     draw_pitch(ax)   # redraw lines on top of the colors
     ax.text(0, -1.5, unit, color=TEXT_2, fontsize=8)
     return fig
 
 
-def count_map(events, title, cmap=ORANGES):
+def count_map(events, title, cmap=None):
     """Heat map of where events happened (e.g. turnovers), by zone count."""
+    cmap = cmap or ORANGES
     grid = np.zeros((4, 6))
     for e in events:
         if e.get("zone"):
@@ -340,11 +359,16 @@ def save_all(p, out_dir):
     out_dir.mkdir(parents=True, exist_ok=True)
     slug = slugify(p["team"])
     paths = {}
-    for key, fig in team_figures(p).items():
-        path = out_dir / f"{slug}_{key}.png"
-        fig.savefig(path, dpi=130, bbox_inches="tight", facecolor=SURFACE)
-        plt.close(fig)
-        paths[key] = path
+    was_dark = DARK_MODE
+    use_theme(False)                 # printed reports are always light
+    try:
+        for key, fig in team_figures(p).items():
+            path = out_dir / f"{slug}_{key}.png"
+            fig.savefig(path, dpi=130, bbox_inches="tight", facecolor=SURFACE)
+            plt.close(fig)
+            paths[key] = path
+    finally:
+        use_theme(was_dark)
     return paths
 
 

@@ -1,5 +1,19 @@
+# Dark by default with one accent color (blue, the same blue as "your team" on
+# the charts). Anyone can switch to light in the app's menu (top right,
+# Settings); the charts follow. Saved PNG reports are always light, for printing.
 [theme]
-base = "light"
+base = "dark"
+baseRadius = "medium"
+showWidgetBorder = true
+
+[theme.dark]
+primaryColor = "#3d8ae6"
+backgroundColor = "#0b1016"
+secondaryBackgroundColor = "#111820"
+textColor = "#eceef1"
+borderColor = "#263040"
+
+[theme.light]
 primaryColor = "#2a78d6"
 backgroundColor = "#fcfcfb"
 secondaryBackgroundColor = "#f2f1ee"
