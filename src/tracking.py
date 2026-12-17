@@ -1,0 +1,299 @@
+"""Free automatic analysis: turns video frames into moment-log entries.
+
+For each frame (no AI service, runs on the computer):
+  1. `observe`: find players and the ball (src/detector.py), measure the grass,
+     the lean of the pitch lines and each player's shirt color. Saved, so a
+     stopped analysis picks up where it left off.
+  2. After all frames: learn this film's camera (src/pitch.py) and the two
+     kits (src/teams.py) from every frame at once.
+  3. `frame_entry`: one log entry per frame, in the same format Claude used to
+     write by hand (see src/analyzer.py): ball zone and spot, possession,
+     the analyzed team's shape and block, and player positions with labels.
+  4. `add_events`: turnovers (the ball changes team and stays there) and
+     presses (3+ defenders close to the ball in the other team's half).
+
+What it can NOT see reliably: shots, crosses, set pieces, who scored, shirt
+numbers. Shots and goals come from the goals typed in when adding a game, or
+from the optional Claude close look (src/claude_api.py).
+
+Every position here is "screen" style, 0-100: x from the left goal to the
+right goal as the camera shows the pitch, y from the far touchline (top) to
+the near touchline (bottom). src/analyzer.py flips it per half.
+"""
+import numpy as np
+
+from src import pitch, teams
+
+CLOSE_UP_HEIGHT = 0.22       # median player taller than this share of the frame = close-up
+MIN_PLAYERS_WIDE = 6         # fewer players on the grass than this = not a wide view
+BALL_REACH_M = 4.0           # player this close to the ball has it
+PRESS_RADIUS_M = 10.0        # defenders this close to the ball count as pressing
+PRESS_MIN_PLAYERS = 3
+FORMATION_MIN_PLAYERS = 8    # outfield players of the team needed to read its shape
+
+
+# ---------- 1. one frame ----------
+
+def observe(frame, detector, seconds):
+    """Everything measured in one frame, as plain numbers (saved to disk)."""
+    h, w = frame.shape[:2]
+    mask, scale = pitch.grass_mask(frame)
+    grass_rgb = teams.grass_color(frame, mask, scale)
+    found = detector.detect(frame)
+    persons = []
+    for box in found["persons"]:
+        feet_x, feet_y = box[0] + box[2] / 2, box[1] + box[3]
+        if not pitch.on_grass(mask, scale, feet_x, feet_y):
+            continue                                 # crowd, bench, ad boards
+        persons.append([round(v, 1) for v in box[:4]] + [round(box[4], 2),
+                                                          teams.shirt_rgb(frame, box, grass_rgb)])
+    balls = [[round(v, 1) for v in b[:4]] + [round(b[4], 2)] for b in found["balls"]
+             if pitch.on_grass(mask, scale, b[0] + b[2] / 2, b[1] + b[3] / 2)]
+    touchline = pitch.touchline_fit(mask, scale)
+    halfway = pitch.halfway_line(frame, mask)
+    return {
+        "seconds": round(seconds, 1), "w": w, "h": h,
+        "grass": round(float(mask.mean()), 3),
+        "lean": pitch.lean_angle(frame, mask),
+        "touchline": [round(v, 5) for v in touchline] if touchline else None,
+        "halfway": [round(v, 1) for v in halfway] if halfway else None,
+        "persons": persons, "balls": balls,
+    }
+
+
+# ---------- 2. what is learned from the whole film ----------
+
+class FilmModel:
+    """Camera depth + team colors, learned from all observations of one film."""
+
+    def __init__(self, observations, game):
+        self.meters_per_degree = pitch.calibrate([o["lean"] for o in observations if is_wide(o)])
+        shirts = [p[5] for o in observations if is_wide(o) for p in o["persons"] if p[5]]
+        kits = game.get("kit_colors") or {}
+        self.teams = (teams.TeamModel(shirts, kits.get("analyzed_team"), kits.get("other_team"))
+                      if len(shirts) >= 20 else None)
+
+
+def is_wide(obs):
+    """A wide shot of play (not a close-up, replay graphic or crowd shot)."""
+    persons = obs["persons"]
+    if obs["touchline"] is None or len(persons) < MIN_PLAYERS_WIDE:
+        return False
+    return float(np.median([p[3] for p in persons])) < CLOSE_UP_HEIGHT * obs["h"]
+
+
+# ---------- 3. one log entry ----------
+
+def frame_entry(obs, model, timestamp, analyzed_attacks="right"):
+    """Raw log entry (src/analyzer.py format) for one observation.
+
+    `analyzed_attacks`: screen side the analyzed team attacks at this moment
+    (needed only to give players position labels like LB / ST).
+    """
+    entry = {"timestamp": timestamp, "view": "wide" if is_wide(obs) else "other",
+             "possession": "contested", "events": [], "confidence": 0.2,
+             "note": "automatic tracking"}
+    if entry["view"] != "wide" or model.teams is None:
+        return entry
+
+    fit = pitch.scale_fit([p[:4] for p in obs["persons"]])
+    aim = camera_aim(obs, model, fit)
+    if fit is None or aim is None:
+        return entry
+    spot = _spotter(obs, fit, aim)
+    players = []
+    for p in obs["persons"]:
+        team = model.teams.team_of(p[5])
+        x, y = spot(p[0] + p[2] / 2, p[1] + p[3])
+        players.append({"team": team, "xy": [x, y], "ppm": pitch.ppm_at(fit, p[1] + p[3]),
+                        "feet": (p[0] + p[2] / 2, p[1] + p[3])})
+
+    ball, ball_found = _ball_spot(obs, spot, aim, players)
+    possession = _possession(obs, players) if ball_found else None
+    entry.update({
+        "possession": possession or "contested",
+        "ball_xy_screen": [round(v, 1) for v in ball],
+        "ball_screen": zone_of(*ball),
+        "confidence": round(0.45 + (0.2 if ball_found else 0) + (0.1 if possession else 0), 2),
+        "note": "automatic tracking" + ("" if ball_found else "; ball not seen, camera aim used"),
+    })
+    entry["_players"] = players                    # used by add_events, removed before saving
+    entry["_ball_found"] = ball_found
+
+    mine = [pl for pl in players if pl["team"] == "analyzed_team"]
+    theirs = [pl for pl in players if pl["team"] == "other_team"]
+    labelled = label_positions([pl["xy"] for pl in mine], analyzed_attacks)
+    if labelled:
+        entry["analyzed_team_positions"] = labelled["positions"]
+        entry["analyzed_team_shape"] = labelled["shape"]
+    other_side = "left" if analyzed_attacks == "right" else "right"
+    labelled_other = label_positions([pl["xy"] for pl in theirs], other_side)
+    if labelled_other:
+        entry["other_team_positions"] = labelled_other["positions"]
+        entry["other_team_shape"] = labelled_other["shape"]
+    entry["analyzed_team_block"] = block_of([pl["xy"] for pl in mine], analyzed_attacks)
+    entry["other_team_block"] = block_of([pl["xy"] for pl in theirs], other_side)
+    return entry
+
+
+def camera_aim(obs, model, fit):
+    """Pitch x (m) at the middle of the screen: from the halfway line when it is
+    on screen (most exact), else from the lean of the pitch lines."""
+    if obs.get("halfway"):
+        return pitch.aim_from_halfway(obs["halfway"], fit, obs["w"], obs["h"])
+    return pitch.camera_aim(obs["lean"], model.meters_per_degree)
+
+
+def _spotter(obs, fit, aim):
+    """A function: screen pixel -> pitch spot (0-100, 0-100) for this frame."""
+    touchline = obs["touchline"]
+
+    def spot(x, y):
+        return pitch.to_pitch(x, y, obs["w"], touchline, fit, aim)
+    return spot
+
+
+def _ball_spot(obs, spot, aim, players):
+    """Ball spot and whether the ball itself was seen.
+
+    Without a ball, the camera's aim stands in for it (broadcast cameras keep
+    the ball near the middle of the screen); its depth is the middle of the
+    players near the screen's center.
+    """
+    if obs["balls"]:
+        b = max(obs["balls"], key=lambda b: b[4])
+        return spot(b[0] + b[2] / 2, b[1] + b[3] / 2), True
+    x = 100 * aim / pitch.PITCH_LENGTH_M
+    near = [pl["xy"][1] for pl in players if abs(pl["xy"][0] - x) < 15] or \
+           [pl["xy"][1] for pl in players]
+    return (x, float(np.median(near)) if near else 50.0), False
+
+
+def _possession(obs, players):
+    """Team of the player closest to the ball, if close enough (in pixels -> m)."""
+    b = max(obs["balls"], key=lambda b: b[4])
+    bx, by = b[0] + b[2] / 2, b[1] + b[3]
+    best = None
+    for pl in players:
+        if pl["team"] is None:
+            continue
+        fx, fy = pl["feet"]
+        meters = np.hypot(fx - bx, (fy - by) * 2) / pl["ppm"]   # depth looks squashed: x2
+        if meters <= BALL_REACH_M and (best is None or meters < best[0]):
+            best = (meters, pl["team"])
+    return best[1] if best else None
+
+
+def zone_of(x, y):
+    """0-100 spot -> [column 1-6, row 1-4] (the analyzer's 6 x 4 grid)."""
+    return [min(6, int(x / (100 / 6)) + 1), min(4, int(y / 25) + 1)]
+
+
+# ---------- shape, block and position labels ----------
+
+LINE_LABELS = {
+    "def": {1: ["CB"], 2: ["LCB", "RCB"], 3: ["LCB", "CB", "RCB"], 4: ["LB", "LCB", "RCB", "RB"],
+            5: ["LWB", "LCB", "CB", "RCB", "RWB"]},
+    "mid": {1: ["DM"], 2: ["LCM", "RCM"], 3: ["LCM", "CM", "RCM"], 4: ["LM", "LCM", "RCM", "RM"],
+            5: ["LM", "LCM", "CM", "RCM", "RM"]},
+    "att": {1: ["ST"], 2: ["LS", "RS"], 3: ["LW", "ST", "RW"], 4: ["LW", "LS", "RS", "RW"]},
+}
+
+
+def to_team_view(xy, attacks):
+    """Screen spot -> spot as the team sees it (x=100 the goal it attacks,
+    y=0 its left touchline). Facing right, its left is the top of the screen."""
+    x, y = xy
+    return (x, y) if attacks == "right" else (100 - x, 100 - y)
+
+
+def label_positions(spots, attacks):
+    """Give each outfield player a position label from where they stand.
+
+    Needs FORMATION_MIN_PLAYERS of the team in view (the goalkeeper's kit is
+    different, so he is not among them). Players are split into a back,
+    middle and front line by the biggest gaps front-to-back, then named left
+    to right. Returns {"positions": [{"pos", "xy_screen"}], "shape": "4-3-3"}
+    (shape only when all 10 are in view) or None.
+    """
+    if len(spots) < FORMATION_MIN_PLAYERS:
+        return None
+    view = [to_team_view(s, attacks) for s in spots]
+    order = sorted(range(len(view)), key=lambda i: view[i][0])
+    xs = [view[i][0] for i in order]
+    gaps = sorted(range(1, len(xs)), key=lambda i: xs[i] - xs[i - 1], reverse=True)
+    cuts = sorted(gaps[:2])
+    lines = [order[:cuts[0]], order[cuts[0]:cuts[1]], order[cuts[1]:]]
+    if any(len(line) > 5 for line in lines[:2]) or len(lines[2]) > 4:
+        return None                                      # not a readable shape
+    out = []
+    for name, line in zip(("def", "mid", "att"), lines):
+        labels = LINE_LABELS[name].get(len(line))
+        if not labels:
+            return None
+        for i, label in zip(sorted(line, key=lambda i: view[i][1]), labels):
+            out.append({"pos": label, "xy_screen": [round(v, 1) for v in spots[i]]})
+    shape = "-".join(str(len(l)) for l in lines) if len(spots) == 10 else None
+    return {"positions": out, "shape": shape}
+
+
+def block_of(spots, attacks):
+    """low / mid / high: how far up the pitch the team's back line stands
+    (the average of its 4 deepest outfield players), or None with too few."""
+    if len(spots) < 6:
+        return None
+    xs = sorted(to_team_view(s, attacks)[0] for s in spots)
+    back = float(np.mean(xs[:4]))
+    return "low" if back < 25 else "mid" if back < 42 else "high"
+
+
+# ---------- 4. events across frames ----------
+
+def add_events(entries, max_gap=12):
+    """Add turnovers and presses, then drop the helper fields.
+
+    Turnover: possession goes from one team to the other and the new team
+    still has it in the next frame with a known owner (filters out a ball
+    that just bounced off someone). Logged on the frame where it changed,
+    with `team` = the team that LOST the ball.
+    """
+    known = [e for e in entries if e["possession"] in ("analyzed_team", "other_team")]
+    for prev, cur, nxt in zip(known, known[1:], known[2:] + [None]):
+        if cur["possession"] == prev["possession"]:
+            continue
+        if cur["_seconds"] - prev["_seconds"] > max_gap:
+            continue
+        if nxt is not None and nxt["possession"] != cur["possession"]:
+            continue
+        cur["events"].append({"type": "turnover", "team": prev["possession"]})
+    for e in entries:
+        press = _press_team(e)
+        if press:
+            e["events"].append({"type": "press", "team": press})
+        for key in ("_players", "_ball_found", "_seconds", "_attacks"):
+            e.pop(key, None)
+    return entries
+
+
+def _press_team(e):
+    """The team pressing in this frame, or None.
+
+    Pressing = 3+ players of the team WITHOUT the ball within 10 m of it, in
+    the half that team attacks (pressing high, not defending its own box).
+    """
+    if e["possession"] not in ("analyzed_team", "other_team") or not e.get("_ball_found"):
+        return None
+    defending = "other_team" if e["possession"] == "analyzed_team" else "analyzed_team"
+    bx, by = e["ball_xy_screen"]
+    near = 0
+    for pl in e["_players"]:
+        if pl["team"] != defending:
+            continue
+        dx = (pl["xy"][0] - bx) * pitch.PITCH_LENGTH_M / 100
+        dy = (pl["xy"][1] - by) * pitch.PITCH_WIDTH_M / 100
+        near += np.hypot(dx, dy) <= PRESS_RADIUS_M
+    attacks = e.get("_attacks", "right")
+    if defending == "other_team":
+        attacks = "left" if attacks == "right" else "right"
+    ball_x_for_defenders = bx if attacks == "right" else 100 - bx
+    return defending if near >= PRESS_MIN_PLAYERS and ball_x_for_defenders > 50 else None

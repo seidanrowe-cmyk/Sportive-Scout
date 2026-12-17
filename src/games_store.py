@@ -72,6 +72,26 @@ def save_film_folder(folder, settings_file=config.LOCAL_SETTINGS_FILE):
                              + yaml.safe_dump(data, sort_keys=False, allow_unicode=True))
 
 
+def load_local_setting(key, settings_file=config.LOCAL_SETTINGS_FILE):
+    """One value from local_settings.yaml (this computer only), or None."""
+    if not settings_file.exists():
+        return None
+    return (yaml.safe_load(settings_file.read_text()) or {}).get(key)
+
+
+def save_local_setting(key, value, settings_file=config.LOCAL_SETTINGS_FILE):
+    """Save (or with value None, forget) one value in local_settings.yaml."""
+    data = {}
+    if settings_file.exists():
+        data = yaml.safe_load(settings_file.read_text()) or {}
+    if value is None:
+        data.pop(key, None)
+    else:
+        data[key] = value
+    settings_file.write_text("# Settings for this computer only (not shared through git).\n"
+                             + yaml.safe_dump(data, sort_keys=False, allow_unicode=True))
+
+
 def size_text(path):
     """ "5.3 GB" """
     try:

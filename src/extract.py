@@ -257,6 +257,19 @@ def key_moments(game, mode=DEFAULT_MODE, moments=None, notes=None):
              "why": sorted({m["why"] for m in group})} for group in merged]
 
 
+def limit_windows(windows, max_windows):
+    """At most `max_windows` windows: goal/coach ones first, then evenly spread others."""
+    if not max_windows or len(windows) <= max_windows:
+        return windows
+    must = [w for w in windows if {"goal", "coach"} & set(w["why"])][:max_windows]
+    rest = [w for w in windows if w not in must]
+    room = max_windows - len(must)
+    if room > 0 and rest:
+        step = len(rest) / room
+        must += [rest[int(i * step)] for i in range(room)]
+    return sorted(must, key=lambda w: w["start"])
+
+
 def pass1_mode(game):
     """The mode Pass 1 was run in (so Pass 2 can match it)."""
     path = config.FRAMES_DIR / game["id"] / "pass1" / "manifest.json"
@@ -266,14 +279,29 @@ def pass1_mode(game):
     return DEFAULT_MODE
 
 
-def run_pass2(game, use_filter=True, mode=None):
+def pass2_windows(game, mode=None, fast_sources=None, max_windows=None, notes=None):
+    """The key-moment windows Pass 2 would use, without making any pictures.
+    `fast_sources` (sound + replays) defaults to the mode's setting; `max_windows`
+    caps how many are kept (goals and the coach's own times first, then the rest
+    spread over the game)."""
+    mode = mode or pass1_mode(game)
+    if fast_sources is None:
+        fast_sources = MODES[mode]["fast_sources"]
+    moments = moment_finder.all_moments(game, fast_sources, notes=notes)
+    return limit_windows(key_moments(game, mode, moments=moments), max_windows)
+
+
+def run_pass2(game, use_filter=True, mode=None, fast_sources=None, max_windows=None,
+              windows=None):
+    """Build the close-look grids for `windows` (default: pass2_windows)."""
     mode = mode or pass1_mode(game)
     settings = MODES[mode]
     interval = settings["pass2_interval"]
     video = config.video_path(game)
     pass_dir = _fresh_dir(game, "pass2")
     batches, n_total, all_kept, all_skipped, notes = [], 0, [], [], []
-    windows = key_moments(game, mode, notes=notes)
+    if windows is None:
+        windows = pass2_windows(game, mode, fast_sources, max_windows, notes=notes)
     for note in notes:
         print(note)
     for i, window in enumerate(windows, start=1):
@@ -295,7 +323,7 @@ def run_pass2(game, use_filter=True, mode=None):
                         "why": window["why"], "grids": grids})
     _write_manifest(game, pass_dir, 2, interval, batches,
                     filter_info=_filter_info(use_filter, n_total, all_kept, all_skipped),
-                    mode=mode)
+                    mode=mode, windows=windows)
     _save_skipped_preview(all_skipped, game, pass_dir)
     print(frame_filter.summary(n_total, all_kept, all_skipped))
     print(f"Pass 2 ({mode} mode): {len(batches)} key moments, "
@@ -324,10 +352,12 @@ def _fresh_dir(game, name):
 
 
 def _write_manifest(game, pass_dir, pass_no, interval, batches, minutes=None,
-                    filter_info=None, mode=DEFAULT_MODE):
+                    filter_info=None, mode=DEFAULT_MODE, windows=None):
     manifest = {"game": game["id"], "pass": pass_no, "mode": mode,
                 "interval_seconds": interval,
                 "minutes_limit": minutes, "filter": filter_info, "batches": batches}
+    if windows is not None:          # Pass 2: the moments asked for, to spot changes later
+        manifest["windows"] = windows
     (pass_dir / "manifest.json").write_text(json.dumps(manifest, indent=2))
 
 

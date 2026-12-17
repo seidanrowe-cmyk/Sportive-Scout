@@ -8,8 +8,9 @@ from pathlib import Path
 import matplotlib.pyplot as plt
 import streamlit as st
 
-from src import (config, drive_link, extract, file_picker, games_store, sample_data,
-                 video_check, visualize as viz)
+from src import (auto_analysis, claude_api, config, drive_link, file_picker, games_store,
+                 sample_data, video_check, visualize as viz)
+from src.detector import DetectorUnavailable
 from src.aggregate import team_profile
 from src.analyzer import load_progress
 from src.insights import context_notes, game_plan, strengths, weaknesses
@@ -210,21 +211,19 @@ def progress_tab(cfg, sample):
             video_ok = config.video_path(game).exists()
             st.write(("✅ video found" if video_ok else "❌ video not found"))
             progress = load_progress(game["id"])
-            for pass_no in (1, 2):
-                frames_ok = (config.FRAMES_DIR / game["id"] / f"pass{pass_no}" / "manifest.json").exists()
-                state = progress.get(f"pass{pass_no}")
-                if state:
-                    done, total = len(state["done_batches"]), state["total_batches"]
-                    st.progress(done / total if total else 0, text=f"Pass {pass_no}: {done}/{total} batches logged")
-                else:
-                    st.write(f"Pass {pass_no}: " + ("frames ready, not logged yet" if frames_ok else "frames not extracted"))
-    st.markdown("**Next steps** (run in the VS Code terminal):")
-    st.code("python -m src.extract --game GAME_ID --minutes 5   # test extraction\n"
-            "python -m src.extract --game GAME_ID               # full game, Pass 1\n"
-            "# then ask Claude Code: \"log the next batch for GAME_ID\"\n"
-            "python -m src.extract --game GAME_ID --pass 2      # key moments\n"
-            "python -m src.report                               # write reports", language="bash")
-
+            watched = len(auto_analysis.load_observations(game["id"]))
+            if progress.get("pass1"):
+                st.write(f"✅ Analyzed ({watched} moments watched)")
+            elif watched:
+                st.write(f"⏸️ Stopped part way ({watched} moments watched). Press **Analyze "
+                         "this game** in **Add a game** to finish.")
+            else:
+                st.write("Not analyzed yet. Use **Analyze this game** in **Add a game**.")
+            state = progress.get("pass2")
+            if state:
+                done, total = len(state["done_batches"]), state["total_batches"]
+                st.progress(done / total if total else 0,
+                            text=f"Claude: {done}/{total} key moments looked at")
 
 
 # ---------- add a game tab ----------
@@ -233,8 +232,8 @@ def add_game_tab():
     """Coach drops in film, says which team is theirs and what color it wears."""
     st.subheader("Add a game")
     st.write("Add one video of **your team** and one of **the opponent** you're preparing for. "
-             "Sportive Scout turns the video into still frames, then the moments get logged "
-             "and the scouting report fills in.")
+             "Sportive Scout watches the video right here (players, ball, both teams) "
+             "and fills in the scouting report. No other program needed.")
 
     # 1. the film
     st.markdown("#### 1. The film")
@@ -474,8 +473,8 @@ def add_game_problems(upload, existing, source, team, other, times):
 
 
 def prepare_section():
-    """Step 6: the Analyze button. Turns a saved game's video into frame grids,
-    then tells the coach how Claude Code watches them."""
+    """Step 6: the Analyze button. Watches the whole game right here in the app
+    (free player and ball tracking), then fills in the report tabs."""
     st.divider()
     st.markdown("#### 6. Analyze the game")
     games = []
@@ -495,31 +494,157 @@ def prepare_section():
     if problem:
         st.error(problem)
         return
+    key = api_key()
     with st.expander("Analysis settings (optional)"):
         depth = st.radio(
             "Which version?",
             ["Fast: best for full games", "Regular: every 4 seconds"],
             key="prep_mode", horizontal=True,
-            help="Both look at the whole game. Fast puts 9 frames in each image and samples "
-                 "every 8 seconds, so Claude looks at about 4-6x fewer images. Regular sees "
-                 "more small events but takes much longer for a whole game.")
+            help="Both watch the whole game. Fast looks every 8 seconds (roughly 10-20 "
+                 "minutes for a full game on a normal laptop). Regular looks every 4 "
+                 "seconds: more turnovers and presses are caught, but it takes about twice "
+                 "as long.")
         mode = "fast" if depth.startswith("Fast") else "regular"
-        choices = close_look_choices(game, mode)
+        quick = st.checkbox("Quick test: only the first 5 minutes", key="prep_quick",
+                            help="About a minute. Handy to check the team colors and times "
+                                 "are right before a full game.")
+        choices = close_look_choices(game, mode) if key else {}
     st.session_state["prep_choices"] = choices
-    c = st.columns(2)
-    full = c[0].button("▶️ Analyze this game", type="primary", key="prep_full")
-    test = c[1].button("Quick test: first 5 min", key="prep_test",
-                       help="Try it on 5 minutes first to check the colors and times are right.")
-    if test or full:
-        games_store.update_game(game["id"], choices)
-        with st.spinner("Cutting the video into pictures. A full game takes a few minutes..."):
-            try:
-                extract.run_pass1(game, 5 if test else None, mode=mode)
-            except Exception as err:          # ffmpeg missing, broken video, ...
-                st.error(f"Couldn't read the video: {err}")
-                return
-    show_next_step(game["id"])
-    close_look_button(game["id"])
+    use_claude = False
+    if key:
+        use_claude = st.checkbox(
+            f"Also let Claude look at the key moments (shots, set pieces, crosses): about "
+            f"${auto_analysis.max_close_look_cost():.2f} at most on your Anthropic account",
+            value=True, key="prep_claude")
+    else:
+        st.caption("Free. Want shots, set pieces and crosses too? Add an Anthropic API key "
+                   "under **Settings** in the sidebar.")
+    if st.button("▶️ Analyze this game", type="primary", key="prep_full"):
+        if choices:
+            games_store.update_game(game["id"], choices)
+            game = config.get_game(config.load_config(), game["id"])
+        run_analysis(game, mode, 5 if quick else None, key if use_claude else None)
+    show_results(game["id"])
+
+
+def run_analysis(game, mode, minutes, claude_key=None):
+    """One click does it all: free tracking, then (with a key) Claude's look at the
+    key moments, with one progress bar. The report tabs are filled in at the end."""
+    bar = st.progress(0.0, text="Starting...")
+    st.caption("Keep this page open. If it stops (or you close it), press Analyze again: "
+               "it picks up where it left off.")
+    tracking_share = 0.8 if claude_key else 1.0
+
+    def progress(share, text, start=0.0, size=tracking_share):
+        bar.progress(min(max(start + share * size, 0.0), 1.0), text=text)
+    try:
+        summary = auto_analysis.run(game, mode, minutes, progress)
+    except (auto_analysis.AnalysisError, DetectorUnavailable) as err:
+        bar.empty()
+        st.error(str(err))
+        return
+    except Exception as err:          # broken video, ffmpeg missing, ...
+        bar.empty()
+        st.error(f"Couldn't analyze the video: {err}")
+        return
+    if claude_key:
+        summary["claude"] = claude_step(game, claude_key, lambda share, text: progress(
+            share, text, start=tracking_share, size=1 - tracking_share))
+    st.session_state[f"summary_{game['id']}"] = summary
+    st.cache_data.clear()
+    st.rerun()          # redraw the report tabs (drawn before the analysis ran) with the new log
+
+
+def claude_step(game, key, progress):
+    """Claude's look at the key moments. A problem here never loses the free analysis:
+    it comes back as {"error": "..."} and is shown with the results."""
+    progress(0.0, "Finding the key moments...")
+    try:
+        found = auto_analysis.prepare_close_looks(game)
+        if not found["moments"]:
+            return {"moments": 0, "spent": 0.0}
+        return auto_analysis.send_close_looks(game, key, progress)
+    except claude_api.ApiKeyProblem as err:
+        return {"error": str(err)}
+    except ValueError as err:        # Claude wrote something the log can't use
+        return {"error": f"One answer from Claude couldn't be used ({err}). Press Analyze "
+                         "again to retry; finished moments are kept."}
+    except Exception as err:
+        return {"error": f"Claude's part stopped: {err}. Press Analyze again to retry."}
+
+
+def show_results(game_id):
+    """After a run: what was found, how sure it is, and the team-color check."""
+    summary = st.session_state.get(f"summary_{game_id}")
+    check = auto_analysis.tracking_dir(game_id) / "team_check.jpg"
+    if not summary and not check.exists():
+        return
+    if summary:
+        st.success(f"Done: the app watched {summary['frames']} moments of the game. "
+                   "The report tabs at the top are filled in.")
+        c = st.columns(4)
+        c[0].metric("Wide shots of play", summary["wide_frames"])
+        c[1].metric("Ball found", f"{summary['ball_seen_share']:.0%}")
+        c[2].metric("Turnovers", summary["turnovers"])
+        c[3].metric("Presses", summary["presses"])
+        claude = summary.get("claude")
+        if claude and claude.get("error"):
+            st.warning(f"The free analysis is done, but Claude's part didn't finish: "
+                       f"{claude['error']}")
+        elif claude and claude["moments"]:
+            looked = claude.get("sent", claude["moments"])
+            st.info(f"Claude also looked at {looked} key moments (cost about "
+                    f"${claude['spent']:.2f}): shots, set pieces and crosses are in the report.")
+            if claude.get("skipped"):
+                st.caption(f"{claude['skipped']} moment(s) came back without a usable answer, "
+                           "so the report uses the free tracking there instead.")
+        elif claude:
+            st.info("Claude had no key moments to look at. Add goal times or your own "
+                    "times in the settings to give it some.")
+        if summary["kits_look_alike"]:
+            st.warning("The two kits look alike on this film, so some players may be put on "
+                       "the wrong team. Check the picture below.")
+    if check.exists():
+        st.markdown("**Check the teams:** blue boxes should be the team you're analyzing, "
+                    "red boxes the other team, gray boxes referees and goalkeepers. If the "
+                    "colors are swapped, fix the kit colors above and analyze again.")
+        st.image(str(check), width="stretch")
+
+
+def api_key():
+    """The Anthropic API key: typed in Settings, else saved, else from the environment."""
+    import os
+    typed = st.session_state.get("api_key_input", "").strip()
+    if typed:
+        return typed
+    saved = games_store.load_local_setting("anthropic_api_key")
+    if saved:
+        return saved
+    try:
+        secret = st.secrets.get("ANTHROPIC_API_KEY")
+    except Exception:                     # no secrets file
+        secret = None
+    return secret or os.environ.get("ANTHROPIC_API_KEY")
+
+
+def settings_sidebar():
+    """Sidebar settings: the optional Claude API key."""
+    with st.sidebar.expander("⚙️ Settings"):
+        st.markdown("**Claude API key (optional)**")
+        st.caption("Only needed for Claude's look at key moments (shots, set pieces, crosses). Everything else is "
+                   "free. Get a key at [console.anthropic.com](https://console.anthropic.com) "
+                   "(API keys); it's billed by use, separate from a Claude Pro plan.")
+        saved = games_store.load_local_setting("anthropic_api_key")
+        st.text_input("API key", type="password", key="api_key_input",
+                      placeholder="saved ✓" if saved else "sk-ant-...")
+        typed = st.session_state.get("api_key_input", "").strip()
+        if typed and st.button("Remember on this computer", key="api_key_save"):
+            games_store.save_local_setting("anthropic_api_key", typed)
+            st.success("Saved in local_settings.yaml on this computer (never shared through git).")
+        if saved and st.button("Forget the saved key", key="api_key_forget"):
+            games_store.save_local_setting("anthropic_api_key", None)
+            st.rerun()
+        st.caption("✅ Key ready" if api_key() else "No key: free tracking only")
 
 
 def checked_video_problem(path):
@@ -547,34 +672,18 @@ def pick_game_to_analyze(games):
     return game
 
 
-def show_next_step(game_id):
-    """After the video is cut into pictures: say plainly what happens next."""
-    manifest = config.FRAMES_DIR / game_id / "pass1" / "manifest.json"
-    if not manifest.exists():
-        return
-    batches = json.loads(manifest.read_text())["batches"]
-    grids = sum(len(b["grids"]) for b in batches)
-    st.success(f"Step 1 of 2 done: the video is cut into {grids} pictures "
-               f"({len(batches)} batches).")
-    st.markdown("**Step 2: Claude watches the pictures.** Open Claude Code (in VS Code or "
-                "the terminal, in this Sportive-Scout folder) and type:")
-    st.code(f"log the next batch for {game_id}", language="text")
-    st.caption("Claude looks at each picture and writes down shots, turnovers and shape. "
-               "Repeat that line until every batch is done; the report tabs fill in as it "
-               "goes, and **Analysis progress** shows how far along it is.")
-
-
 def close_look_choices(game, mode):
-    """What gets a close look in Pass 2: focus areas, the coach's own times, sound."""
-    st.markdown("**What should get a closer look?**")
+    """What Claude looks at closely: focus areas, the coach's own times, sound."""
+    st.markdown("**What should Claude look at closely?**")
     labels = {"shots": "Shots", "set_pieces": "Set pieces", "turnovers": "Turnovers",
               "pressing": "Pressing", "counters": "Counter attacks",
               "crosses_long_balls": "Crosses and long balls"}
     focus = st.multiselect(
         "Focus areas", list(labels), default=[f for f in game["focus"] if f in labels],
         format_func=labels.get, key="prep_focus",
-        help="Every time Claude logs one of these in the first pass, it gets a "
-             "second, slower look. More areas = more images.")
+        help="With an API key: every time the tracking finds one of these, Claude takes a "
+             "closer look. Free tracking finds turnovers and pressing; shots need Claude "
+             "or the goal times you typed in.")
     must = st.text_input(
         "Plays you always want looked at (video times, comma separated)",
         ", ".join(game["must_see"]), placeholder="12:30, 55:10", key="prep_must",
@@ -601,21 +710,6 @@ def _is_time(text):
         return False
 
 
-def close_look_button(game_id):
-    """Pass 2: build the close-look images once the first pass has been logged."""
-    if not (config.FRAMES_DIR / game_id / "pass1" / "manifest.json").exists():
-        return
-    st.caption("Once every batch is logged, build the close looks of the key moments:")
-    if st.button("Build close looks (pass 2)", key="prep_pass2"):
-        games_store.update_game(game_id, st.session_state.get("prep_choices", {}))
-        game = config.get_game(config.load_config(), game_id)
-        with st.spinner("Finding key moments and pulling frames..."):
-            extract.run_pass2(game)
-        manifest = config.FRAMES_DIR / game_id / "pass2" / "manifest.json"
-        batches = json.loads(manifest.read_text())["batches"]
-        st.success(f"Ready: {len(batches)} key moments.")
-        st.code(f"log the next pass 2 batch for {game_id}", language="text")
-
 # ---------- page ----------
 
 def main():
@@ -625,6 +719,7 @@ def main():
                               index=1 if real else 0)
     sample = choice.startswith("Sample")
     show_version()
+    settings_sidebar()
     if sample:
         sample_data.ensure()
         st.warning("You are looking at **fake demo data**. Switch to *My games* in the sidebar "
