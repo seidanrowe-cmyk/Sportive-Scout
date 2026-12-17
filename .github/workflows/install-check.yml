@@ -1,0 +1,39 @@
+name: install-check
+
+# Runs the double-click start files on Mac, Windows and Linux, the way a coach
+# would, to check that first-time setup works on each. Setup only: it stops
+# before opening the app.
+on:
+  push:
+    branches: [main]
+    paths: ["scripts/**", "Start Sportive Scout*", "requirements.txt", ".github/workflows/install-check.yml"]
+  pull_request:
+    paths: ["scripts/**", "Start Sportive Scout*", "requirements.txt", ".github/workflows/install-check.yml"]
+
+jobs:
+  setup:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    env:
+      SPORTIVE_SCOUT_SETUP_ONLY: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Mac start file
+        if: runner.os == 'macOS'
+        run: bash "Start Sportive Scout (Mac).command"
+      - name: Windows start file
+        if: runner.os == 'Windows'
+        shell: cmd
+        run: call "Start Sportive Scout (Windows).bat"
+      - name: Linux start script
+        if: runner.os == 'Linux'
+        run: bash scripts/start.sh
+      - name: Second run skips the install
+        if: runner.os != 'Windows'
+        run: bash scripts/start.sh
