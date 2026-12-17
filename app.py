@@ -473,6 +473,10 @@ DRIVE_HELP = """
 4. Click **Copy link**, then paste it in the box above.
 
 A folder link lists the videos in it so you can pick one.
+
+For a big game film (a few GB), Google Drive sometimes refuses to hand it to the app.
+If that happens, download it from Drive in your browser and use **Browse my computer**
+instead; that never hits Drive's limit.
 """
 
 
