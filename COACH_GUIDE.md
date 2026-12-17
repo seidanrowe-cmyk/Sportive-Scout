@@ -29,10 +29,18 @@ to use. Nothing is uploaded anywhere: your film and reports stay in this folder.
 
 - **Try the demo:** in the left sidebar, pick **Sample (fake demo)**. The teams in
   it are made up. Start with the **⭐ Summary** tab.
-- **Your own games:** pick **My games**, then **Add a game**. Choose your video
-  (from your computer or a Google Drive link), say which team is which, save it,
-  and press **▶️ Analyze this game**. Do this for one game of your team and one game
-  of the opponent to get the scouting report and game plan.
+- **Your own games:** pick **My games**, then **Add a game**.
+  1. **Get the game video onto the computer first** (for example download it from
+     Google Drive into **Downloads**).
+  2. Under **Pick it from this computer**, choose it from the list. If it isn't
+     listed, paste where it is (Mac: in Finder, hold **Option**, right-click the video,
+     **Copy ... as Pathname**; Windows: hold **Shift**, right-click it, **Copy as
+     path**), or click **Look again** if you just downloaded it.
+  3. Wait for the green **✅ Ready** line with the game's length. The video is read
+     right where it is, so even a 6 GB game is ready in a second.
+  4. Say which team is which, pick the shirt colors, **Save game**, and press
+     **▶️ Analyze this game**. Do this for one game of your team and one game of the
+     opponent to get the scouting report and game plan.
 - The first analysis downloads a small video-reading model (about 36 MB).
 - Analyzing a full game on a laptop takes a while. Keep the page and the black
   window open until it finishes.
@@ -62,6 +70,14 @@ Never paste someone else's key: it bills their account.
   start file again. It picks up where it left off.
 - **The browser page says it can't connect:** the black window was closed. Double-click
   the start file again.
+- **A Mac asks "Terminal would like to access files in your Downloads folder":**
+  click **Allow**. That's the app looking for game videos. If you clicked Don't
+  Allow, turn it back on in **System Settings → Privacy & Security → Files and
+  Folders → Terminal**.
+- **The game video isn't in the list:** paste its location (see **Using it** above),
+  or move it into **Downloads** and click **Look again**.
+- **"Upload a short clip" refuses the video:** it only takes clips up to 1 GB. Use
+  **Pick it from this computer** for full games.
 - **Start over completely:** delete the `.venv` folder inside the Sportive Scout
   folder (it may be hidden), then double-click the start file. Your games aren't
   in `.venv`, so they stay.
