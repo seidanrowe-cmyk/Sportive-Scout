@@ -36,17 +36,23 @@ game-plan matching and the formation drawings using small hand-made logs.
 **The easy way (in the app):** run `streamlit run app.py`, pick *My games* in the
 sidebar, and use the **Add a game** screen:
 1. Pick the video. Easiest ways first:
-   - **Browse my computer**: click **Browse...** and pick the video in your computer's
-     normal file window (Finder or File Explorer), for example in your Google Drive
-     for desktop folder. It's read right where it is, never copied, so any size works.
-     With Google Drive, right-click the video and choose **Available offline** first.
+   - **Pick it from this computer** (the default): the app lists the game videos it
+     finds in Downloads, Desktop, Movies, Videos, Documents, `film/` and the Google
+     Drive for desktop folder, newest first. Pick one, or paste the video's location
+     (Mac: Option + right-click → *Copy as Pathname*; Windows: Shift + right-click →
+     *Copy as path*). The video is read where it is, never uploaded or copied, so a
+     6 GB film is ready at once. The app opens it straight away and shows
+     **✅ Ready** with its length, or says plainly what's wrong with the file.
      Only works when the app runs on your own computer (not in a Codespace).
+   - **Open a file window**: the computer's normal Finder / File Explorer window. It
+     can open behind the browser; it closes by itself after 3 minutes.
    - **Paste a Google Drive link**: in Drive, right-click the video (or its folder),
      **Share**, set General access to **Anyone with the link**, **Copy link**, paste it.
-     The app downloads it into `film/` (a 5 GB film can take 10-30 minutes). Works in a
-     Codespace too.
-   - **Upload it here**: up to 8 GB, but the whole file has to fit in memory.
-   - **It's in the app's film/ folder**: if you copied it there yourself.
+     The app downloads it into `film/` (a 5 GB film can take 10-30 minutes, and Drive
+     sometimes refuses big films). Works in a Codespace too.
+   - **Upload a short clip**: up to 1 GB. Full games are too big to send through the
+     web page (the browser has to push every byte and the app holds it in memory), so
+     bigger files are refused straight away instead of hanging.
 2. Say whether it's your team or the opponent, type the team names, and pick each
    team's shirt and shorts colors.
 3. Pick which side of the screen they attack in the 1st half, and the kickoff time.

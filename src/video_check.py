@@ -23,33 +23,49 @@ def missing_ffmpeg():
 
 def video_problem(path):
     """Why `path` can't be read as a video, in plain words, or None if it's fine."""
-    path = Path(path)
+    return check(path)[0]
+
+
+def check(path):
+    """(problem in plain words or None, length in seconds or None) for a video file."""
+    problem, seconds = _check(Path(path))
+    return problem, (None if problem else seconds)
+
+
+def _check(path):
     if not path.exists():
-        return f"The video isn't there: {path}"
+        return f"The video isn't there: {path}", None
+    if path.is_dir():
+        return "That's a folder, not a video file.", None
     size = path.stat().st_size
     if size < MIN_VIDEO_BYTES and _looks_like_web_page(path):
-        return web_page_problem()
+        return web_page_problem(), None
     if size < MIN_VIDEO_BYTES:
         return ("The video file is almost empty, so the download probably stopped early. "
-                "Get the video again.")
+                "Get the video again."), None
     if (problem := missing_ffmpeg()):
-        return problem
+        return problem, None
     seconds, messages = ffmpeg_tools.probe(path)
     if seconds:
-        return None
+        return None, seconds
     if "moov atom not found" in messages:
         return ("The video file is incomplete (the download stopped early, or it was "
                 "still uploading to Google Drive). Get the video again. "
-                f"Size so far: {size / 1024 ** 3:.1f} GB.")
+                f"Size so far: {size / 1024 ** 3:.1f} GB."), None
+    if "Permission denied" in messages or "Operation not permitted" in messages:
+        return ("Your computer won't let the app open that file. On a Mac: System "
+                "Settings → Privacy & Security → Files and Folders (or Full Disk Access), "
+                "turn on Terminal, then restart the app. Or move the video to your "
+                "Desktop or Downloads folder."), None
     detail = (messages.strip().splitlines() or ["no details"])[-1]
-    return f"ffmpeg can't read this file as a video ({detail[:200]})."
+    return f"ffmpeg can't read this file as a video ({detail[:200]}).", None
 
 
 def web_page_problem():
     return ("Google Drive sent a web page instead of the video. That usually means the "
             "video isn't shared as \"Anyone with the link\", or Drive's daily download "
             "limit for that file was reached. Check the sharing, or try again tomorrow, or "
-            "use **Browse my computer** with Google Drive for desktop instead.")
+            "download the video in your browser and use **Pick it from this computer** instead.")
 
 
 def _looks_like_web_page(path):

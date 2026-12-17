@@ -19,7 +19,7 @@ class PickerUnavailable(Exception):
     """The file window can't open here (no screen, or tkinter isn't installed)."""
 
 
-def pick_video(start_folder=None, timeout=15 * 60):
+def pick_video(start_folder=None, timeout=3 * 60):
     """Show the file window and return the chosen video's full path.
 
     Returns None if the coach closes the window without picking a file.
@@ -58,6 +58,9 @@ def _show_window(start_folder):
     window = tkinter.Tk()
     window.withdraw()                              # only the file window, no empty box
     window.attributes("-topmost", True)           # open in front of the browser
+    window.lift()
+    window.focus_force()
+    window.update()
     patterns = " ".join(f"*.{t} *.{t.upper()}" for t in VIDEO_TYPES)
     chosen = filedialog.askopenfilename(
         parent=window, title="Pick the game video",

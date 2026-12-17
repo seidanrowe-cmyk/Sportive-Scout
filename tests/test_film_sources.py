@@ -116,7 +116,7 @@ def test_download_video_explains_drive_limiting_a_big_video(tmp_path, monkeypatc
             "Too many users have viewed or downloaded this file recently. Please try "
             "accessing the file again later."))
     fake_gdown(monkeypatch, download=download)
-    with pytest.raises(drive_link.DriveError, match="Browse my computer") as caught:
+    with pytest.raises(drive_link.DriveError, match="Pick it from this computer") as caught:
         drive_link.download_video("abc", film_dir=tmp_path)
     assert "limiting downloads" in str(caught.value)
 
@@ -128,7 +128,7 @@ def test_download_video_passes_on_googles_own_reason(tmp_path, monkeypatch):
     with pytest.raises(drive_link.DriveError) as caught:
         drive_link.download_video("abc", film_dir=tmp_path)
     message = str(caught.value)
-    assert "Something new went wrong." in message and "Browse my computer" in message
+    assert "Something new went wrong." in message and "Pick it from this computer" in message
     assert "Failed to retrieve file url" not in message
 
 

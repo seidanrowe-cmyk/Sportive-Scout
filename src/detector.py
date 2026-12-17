@@ -55,7 +55,7 @@ def ensure_model(progress=None):
         if file_sha256(MODEL_PATH) == MODEL_SHA256:
             return MODEL_PATH
         MODEL_PATH.unlink()               # damaged copy: fetch a fresh one
-    MODEL_PATH.parent.mkdir(exist_ok=True)
+    MODEL_PATH.parent.mkdir(parents=True, exist_ok=True)
     partial = MODEL_PATH.with_suffix(".part")
     last_error = None
     for attempt in range(DOWNLOAD_TRIES):
@@ -83,23 +83,6 @@ def _download(partial, progress):
             done += len(chunk)
             if progress and total:
                 progress(done / total)
-    MODEL_PATH.parent.mkdir(exist_ok=True)
-    partial = MODEL_PATH.with_suffix(".part")
-    try:
-        with urllib.request.urlopen(MODEL_URL, timeout=60) as response, open(partial, "wb") as out:
-            total = int(response.headers.get("Content-Length") or 0)
-            done = 0
-            while chunk := response.read(1 << 20):
-                out.write(chunk)
-                done += len(chunk)
-                if progress and total:
-                    progress(done / total)
-    except OSError as error:
-        raise DetectorUnavailable(
-            "Couldn't download the player-finding model (35 MB) from GitHub. Check the "
-            f"internet connection and try again. ({error})") from error
-    partial.replace(MODEL_PATH)
-    return MODEL_PATH
 
 
 class Detector:
