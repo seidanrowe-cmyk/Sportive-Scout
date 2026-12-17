@@ -100,3 +100,41 @@ def test_pick_video_explains_when_no_window_can_open(monkeypatch):
     fake_run(monkeypatch, 1, stderr="ModuleNotFoundError: No module named 'tkinter'")
     with pytest.raises(file_picker.PickerUnavailable, match="tkinter"):
         file_picker.pick_video()
+
+
+def gdown_message(reason):
+    """The way gdown 6 wraps the reason Google gave."""
+    return ("Failed to retrieve file url:\n\n\t" + reason.replace(". ", ".\n\t") +
+            "\n\nYou may still be able to access the file from the browser:\n\n\t"
+            "https://drive.google.com/uc?id=abc\n\nbut Gdown can't. Please check "
+            "connections and permissions.")
+
+
+def test_download_video_explains_drive_limiting_a_big_video(tmp_path, monkeypatch):
+    def download(**kwargs):
+        raise RuntimeError(gdown_message(
+            "Too many users have viewed or downloaded this file recently. Please try "
+            "accessing the file again later."))
+    fake_gdown(monkeypatch, download=download)
+    with pytest.raises(drive_link.DriveError, match="Browse my computer") as caught:
+        drive_link.download_video("abc", film_dir=tmp_path)
+    assert "limiting downloads" in str(caught.value)
+
+
+def test_download_video_passes_on_googles_own_reason(tmp_path, monkeypatch):
+    def download(**kwargs):
+        raise RuntimeError(gdown_message("Something new went wrong."))
+    fake_gdown(monkeypatch, download=download)
+    with pytest.raises(drive_link.DriveError) as caught:
+        drive_link.download_video("abc", film_dir=tmp_path)
+    message = str(caught.value)
+    assert "Something new went wrong." in message and "Browse my computer" in message
+    assert "Failed to retrieve file url" not in message
+
+
+def test_wrapped_not_shared_message_still_explains_sharing(tmp_path, monkeypatch):
+    def download(**kwargs):
+        raise RuntimeError(gdown_message("Cannot retrieve the public link of the file."))
+    fake_gdown(monkeypatch, download=download)
+    with pytest.raises(drive_link.DriveError, match="Anyone with the link"):
+        drive_link.download_video("abc", film_dir=tmp_path)

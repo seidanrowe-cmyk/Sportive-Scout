@@ -76,13 +76,37 @@ class DriveError(Exception):
     """A Drive problem, already explained in plain words."""
 
 
+BUSY = ("Google Drive is limiting downloads of this video right now. This happens a lot "
+        "with big game films, even when the sharing is set up right. The quickest fix: open "
+        "the video in Google Drive in your browser, click Download, then in step 1 pick "
+        "**Browse my computer** and choose the downloaded file. Or try this button again "
+        "later (Google says it can take up to 24 hours).")
+
+USE_BROWSER = ("You can still get it another way: open the video in Google Drive in your "
+               "browser, click Download, then in step 1 pick **Browse my computer** and "
+               "choose the downloaded file.")
+
+
+def _google_reason(text):
+    """The reason Google gave, out of gdown's longer "Failed to retrieve file url" message."""
+    if "Failed to retrieve file url" not in text:
+        return ""
+    body = text.split("Failed to retrieve file url:", 1)[1]
+    body = body.split("You may still be able to access the file", 1)[0]
+    return " ".join(body.split())
+
+
 def _explain(error):
     text = str(error)
-    if "Permission" in text or "Cannot retrieve" in text or "public link" in text:
+    reason = _google_reason(text) or text
+    if "Too many users" in reason or "quota" in reason.lower() or "try accessing the file again later" in reason:
+        return BUSY
+    if "Permission" in reason or "Cannot retrieve" in reason or "public link" in reason:
         return NOT_SHARED
     if "Max retries" in text or "ConnectionError" in type(error).__name__ or "timed out" in text:
         return "Couldn't reach Google Drive. Check the internet connection and try again."
     if "50 files" in text or "MaximumLimit" in type(error).__name__:
         return ("That folder has too many files for the app to list (the limit is 50). "
                 "Paste a link to a smaller folder, or to the video itself.")
-    return f"Couldn't get the video from Google Drive ({text.splitlines()[0][:200]})."
+    first = reason.splitlines()[0][:300] if reason.strip() else type(error).__name__
+    return f"Couldn't get the video from Google Drive. Google said: \"{first}\" " + USE_BROWSER
