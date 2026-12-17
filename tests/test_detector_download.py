@@ -53,3 +53,30 @@ def test_good_saved_copy_is_not_downloaded_again(model_dir, monkeypatch):
     detector.MODEL_PATH.write_bytes(GOOD)
     fake_downloads(monkeypatch, [])
     assert detector.ensure_model().read_bytes() == GOOD
+
+
+def test_first_download_on_a_fresh_install(model_dir, monkeypatch):
+    """The real download code, start to finish, with no models/ folder yet (a fresh
+    copy of the app). Only the internet part is faked."""
+    import io
+
+    class FakeResponse(io.BytesIO):
+        headers = {"Content-Length": str(len(GOOD))}
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+    calls = []
+
+    def urlopen(url, timeout):
+        calls.append(url)
+        return FakeResponse(GOOD)
+    monkeypatch.setattr(detector.urllib.request, "urlopen", urlopen)
+    assert not (model_dir / "models").exists()
+    seen = []
+    path = detector.ensure_model(progress=seen.append)
+    assert path.read_bytes() == GOOD and len(calls) == 1 and seen[-1] == 1.0
+    assert not path.with_suffix(".part").exists()
