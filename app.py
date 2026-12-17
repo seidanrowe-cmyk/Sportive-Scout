@@ -713,6 +713,7 @@ def _is_time(text):
 # ---------- page ----------
 
 def main():
+    viz.use_theme(st.context.theme.type == "dark")     # charts match the app's theme
     st.title("⚽ Sportive Scout")
     real = real_games_exist()
     choice = st.sidebar.radio("Data", ["Sample (fake demo)", "My games (games.yaml)"],
