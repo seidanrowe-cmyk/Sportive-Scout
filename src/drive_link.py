@@ -78,13 +78,13 @@ class DriveError(Exception):
 
 BUSY = ("Google Drive is limiting downloads of this video right now. This happens a lot "
         "with big game films, even when the sharing is set up right. The quickest fix: open "
-        "the video in Google Drive in your browser, click Download, then in step 1 pick "
-        "**Browse my computer** and choose the downloaded file. Or try this button again "
+        "the video in Google Drive in your browser, click Download, then in step 1 choose "
+        "**Pick it from this computer** and pick the downloaded file. Or try this button again "
         "later (Google says it can take up to 24 hours).")
 
 USE_BROWSER = ("You can still get it another way: open the video in Google Drive in your "
-               "browser, click Download, then in step 1 pick **Browse my computer** and "
-               "choose the downloaded file.")
+               "browser, click Download, then in step 1 choose **Pick it from this computer** and "
+               "pick the downloaded file.")
 
 
 def _google_reason(text):

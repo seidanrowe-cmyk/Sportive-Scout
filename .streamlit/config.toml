@@ -27,6 +27,8 @@ gatherUsageStats = false
 address = "localhost"
 # Don't ask for an email address in the terminal the first time the app starts.
 showEmailPrompt = false
-# Game film is big. Allow uploads up to 8 GB (Streamlit's default is 200 MB).
-# Uploads are held in memory, so big films are better read from a film folder.
-maxUploadSize = 8192
+# Uploads go through the web page and are held in memory, then copied: fine for a
+# short clip, hopeless for a 6 GB game (it can take longer than the game). So the
+# upload box takes clips up to 1 GB and refuses bigger files at once; full games
+# are read in place with "Pick it from this computer".
+maxUploadSize = 1024

@@ -9,7 +9,7 @@ import matplotlib.pyplot as plt
 import streamlit as st
 
 from src import (auto_analysis, claude_api, coach_summary, config, drive_link, file_picker,
-                 games_store, sample_data, video_check, visualize as viz)
+                 games_store, local_videos, sample_data, video_check, visualize as viz)
 from src.detector import DetectorUnavailable
 from src.aggregate import team_profile
 from src.analyzer import load_progress
@@ -273,21 +273,18 @@ def add_game_tab():
     st.markdown("#### 1. The film")
     source = st.radio("Where is the video?", FILM_SOURCES, horizontal=True, key="add_source")
     upload, existing = None, None
-    if source == FROM_COMPUTER:
+    if source == FROM_FIND:
+        existing = find_on_computer()
+    elif source == FROM_COMPUTER:
         existing = browse_picker()
     elif source == FROM_DRIVE:
         existing = drive_link_picker()
-    elif source == FROM_UPLOAD:
-        upload = st.file_uploader("Drop the game video here", type=games_store.VIDEO_TYPES,
-                                  key="add_upload")
-        st.caption("Up to 8 GB, but the whole video has to fit in your computer's memory "
-                   "while it uploads, and it gets copied. For big films, **Browse my "
-                   "computer** is faster and uses no extra space.")
     else:
-        videos = games_store.list_videos()
-        if not videos:
-            st.info("No videos in `film/` yet. Copy one in, then refresh this page.")
-        existing = st.selectbox("Pick the video", videos, key="add_existing") if videos else None
+        upload = st.file_uploader("Drop a short clip here (up to 1 GB)",
+                                  type=games_store.VIDEO_TYPES, key="add_upload")
+        st.caption("Only for short clips. A full game is too big to send through the web "
+                   "page: use **Pick it from this computer** instead, which reads the video "
+                   "where it is, with no waiting.")
 
     # 2. whose film and which team is which
     st.markdown("#### 2. Which team is which")
@@ -357,11 +354,75 @@ def add_game_tab():
     prepare_section()
 
 
-FROM_COMPUTER = "Browse my computer"
+FROM_FIND = "Pick it from this computer"
+FROM_COMPUTER = "Open a file window"
 FROM_DRIVE = "Paste a Google Drive link"
-FROM_UPLOAD = "Upload it here"
-FROM_FILM_DIR = "It's in the app's film/ folder"
-FILM_SOURCES = [FROM_COMPUTER, FROM_DRIVE, FROM_UPLOAD, FROM_FILM_DIR]
+FROM_UPLOAD = "Upload a short clip"
+FILM_SOURCES = [FROM_FIND, FROM_COMPUTER, FROM_DRIVE, FROM_UPLOAD]
+
+
+@st.cache_data(ttl=60, show_spinner="Looking for game videos on this computer...")
+def _found_videos(film_folder):
+    return local_videos.find_videos(local_videos.places_to_look(film_folder=film_folder))
+
+
+def find_on_computer():
+    """The main way in: a list of the videos already on this computer (Downloads,
+    Desktop, Movies, Google Drive for desktop, ...), plus a box to paste a location.
+
+    The video is read where it is. Nothing is sent through the web page or copied,
+    so a 6 GB film is ready as fast as a 6 MB one. Returns the full path, or None.
+    """
+    folder = games_store.load_film_folder()
+    found = _found_videos(str(folder) if folder else None)
+    pasted_text = st.text_input(
+        "Paste where the video is (optional)", key="find_pasted",
+        placeholder="/Users/you/Downloads/game.mp4   or   C:\\Users\\you\\Downloads\\game.mp4",
+        help="Mac: in Finder, right-click the video, hold the Option key, click "
+             "**Copy ... as Pathname**. Windows: hold Shift, right-click the video, "
+             "click **Copy as path**. Then paste here.")
+    pasted = local_videos.clean_pasted_path(pasted_text)
+    if pasted:
+        problem = local_videos.pasted_path_problem(pasted)
+        if problem:
+            st.error(problem)
+            return None
+        return ready_check(pasted)
+    if not found:
+        st.info("No game videos found in Downloads, Desktop, Movies, Videos, Documents or "
+                "Google Drive. Paste the video's location above, or use **Open a file "
+                "window**.")
+        return None
+    labels = {str(v.path): v.label() for v in found}
+    chosen = st.selectbox(f"Videos on this computer ({len(found)} found, newest first)",
+                          list(labels), format_func=labels.get, key="find_pick")
+    if st.button("🔄 Look again", key="find_refresh",
+                 help="Just downloaded or moved a video? Click to look again."):
+        _found_videos.clear()
+        st.rerun()
+    return ready_check(Path(chosen)) if chosen else None
+
+
+def ready_check(path):
+    """Opens the video right away and says if it's ready, so a bad file is caught
+    before Save, not 20 minutes into an analysis. Returns the path text or None."""
+    try:
+        problem, seconds = checked_video(path)
+    except OSError as err:
+        problem, seconds = f"Couldn't open that file: {err}", None
+    if problem:
+        st.error(problem)
+        return None
+    minutes = int(seconds // 60)
+    length = f"{minutes // 60} h {minutes % 60:02d} min" if minutes >= 60 else f"{minutes} min"
+    st.success(f"✅ Ready: **{path.name}** ({length}, {games_store.size_text(path)}). "
+               "Read right where it is, nothing is copied.")
+    if local_videos.in_google_drive(path):
+        st.caption("It's in Google Drive for desktop. So it doesn't have to stream from the "
+                   "internet while it's analyzed, right-click it in Finder / File Explorer "
+                   "and choose **Available offline** (or **Make available offline**).")
+    games_store.save_film_folder(path.parent)
+    return str(path)
 
 
 def browse_picker():
@@ -370,9 +431,13 @@ def browse_picker():
     The video is read where it is (Google Drive for desktop folder, Downloads,
     a USB drive, ...), never copied, so any size works. Returns the full path.
     """
+    st.caption("A file window opens. It sometimes opens **behind** your browser: if "
+               "nothing seems to happen, look in the Dock / taskbar. It closes by itself "
+               "after 3 minutes. Easier: **Pick it from this computer**.")
     if st.button("📂 Browse...", key="browse_btn"):
         try:
-            chosen = file_picker.pick_video(games_store.load_film_folder())
+            with st.spinner("Waiting for you to pick the video in the file window..."):
+                chosen = file_picker.pick_video(games_store.load_film_folder())
         except file_picker.PickerUnavailable as problem:
             st.session_state["browse_problem"] = str(problem)
         else:
@@ -382,22 +447,16 @@ def browse_picker():
                 games_store.save_film_folder(chosen.parent)   # next Browse starts here
     if st.session_state.get("browse_problem"):
         st.error(st.session_state["browse_problem"] +
-                 " Use **Paste a Google Drive link** instead.")
+                 " Use **Pick it from this computer** instead.")
         return None
     chosen = st.session_state.get("browsed_video")
     if not chosen:
-        st.caption("Click **Browse...**, find the game video (for example in your Google "
-                   "Drive), and double-click it. The window may open behind your browser.")
         return None
     path = Path(chosen)
     if not path.exists():
         st.error("That video isn't there anymore. Click Browse... and pick it again.")
         return None
-    st.success(f"🎬 **{path.name}** ({games_store.size_text(path)})")
-    st.caption("The video stays where it is; nothing is copied. If it's in Google Drive, "
-               "right-click it there and choose **Available offline**, so it doesn't have "
-               "to download while the frames are made.")
-    return str(path)
+    return ready_check(path)
 
 
 def drive_link_picker():
@@ -427,8 +486,7 @@ def drive_link_picker():
 
     done = st.session_state.setdefault("drive_downloads", {})
     if drive_id in done and (config.FILM_DIR / done[drive_id]).exists():
-        st.success(f"🎬 **{done[drive_id]}** is downloaded and ready.")
-        return done[drive_id]
+        return done[drive_id] if ready_check(config.FILM_DIR / done[drive_id]) else None
     st.caption("The app copies the video into its film/ folder. A 5 GB film can take "
                "10-30 minutes on home internet. Keep this page open while it downloads; "
                "if it stops, click the button again and it picks up where it left off.")
@@ -475,8 +533,8 @@ DRIVE_HELP = """
 A folder link lists the videos in it so you can pick one.
 
 For a big game film (a few GB), Google Drive sometimes refuses to hand it to the app.
-If that happens, download it from Drive in your browser and use **Browse my computer**
-instead; that never hits Drive's limit.
+If that happens, download it from Drive in your browser and use **Pick it from this
+computer** instead; that never hits Drive's limit.
 """
 
 
@@ -495,9 +553,9 @@ def add_game_problems(upload, existing, source, team, other, times):
     """Things that must be fixed before the game can be saved."""
     problems = []
     if source == FROM_UPLOAD and upload is None:
-        problems.append("Drop in a video first.")
+        problems.append("Drop in a clip first.")
     if source != FROM_UPLOAD and not existing:
-        problems.append("Pick a video.")
+        problems.append("Pick a video that shows ✅ Ready.")
     if not team.strip():
         problems.append("Type the team name.")
     if not other.strip():
@@ -687,13 +745,21 @@ def settings_sidebar():
 
 def checked_video_problem(path):
     """video_check.video_problem, re-run only when the file changes."""
+    return checked_video(path)[0]
+
+
+def checked_video(path):
+    """(problem or None, length in seconds), re-checked only when the file changes."""
+    path = Path(path)
+    if not path.exists():
+        return f"The video isn't there: {path}", None
     stat = path.stat()
-    return _video_problem(str(path), stat.st_size, stat.st_mtime)
+    return _video_check(str(path), stat.st_size, stat.st_mtime)
 
 
-@st.cache_data(show_spinner="Checking the video...")
-def _video_problem(path, size, mtime):
-    return video_check.video_problem(path)
+@st.cache_data(show_spinner="Opening the video to check it...")
+def _video_check(path, size, mtime):
+    return video_check.check(path)
 
 
 def pick_game_to_analyze(games):
