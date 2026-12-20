@@ -58,7 +58,7 @@ def summary_tab(us, them):
     summary = coach_summary.build(us, them)
     st.subheader(f"{us['team']} vs {them['team']}")
     st.caption("The three things that matter most from the film, and one drill for this "
-               "week. The other tabs have the full detail.")
+               "week. The other pages in the menu above have the full detail.")
     if not summary["takeaways"]:
         st.info("Nothing clear enough to call yet. Analyze more film of both teams, "
                 "then come back here.")
@@ -86,7 +86,7 @@ def summary_tab(us, them):
 def team_tab(p, label):
     st.subheader(f"{p['team']} ({label})")
     if not p["frames_logged"]:
-        st.info("No moments logged for this team yet. See the **Analysis progress** tab.")
+        st.info("No moments logged for this team yet. See **⚙️ Progress** in the menu at the top.")
 
     poss = p["possession_pct"]
     c = st.columns(6)
@@ -250,9 +250,9 @@ def progress_tab(cfg, sample):
                 st.write(f"✅ Analyzed ({watched} moments watched)")
             elif watched:
                 st.write(f"⏸️ Stopped part way ({watched} moments watched). Press **Analyze "
-                         "this game** in **Add a game** to finish.")
+                         "this game** in **➕ Add & analyze a game** to finish.")
             else:
-                st.write("Not analyzed yet. Use **Analyze this game** in **Add a game**.")
+                st.write("Not analyzed yet. Use **Analyze this game** in **➕ Add & analyze a game**.")
             state = progress.get("pass2")
             if state:
                 done, total = len(state["done_batches"]), state["total_batches"]
@@ -570,7 +570,7 @@ def add_game_problems(upload, existing, source, team, other, times):
 
 def prepare_section():
     """Step 6: the Analyze button. Watches the whole game right here in the app
-    (free player and ball tracking), then fills in the report tabs."""
+    (free player and ball tracking), then fills in the report."""
     st.divider()
     st.markdown("#### 6. Analyze the game")
     games = []
@@ -625,7 +625,7 @@ def prepare_section():
 
 def run_analysis(game, mode, minutes, claude_key=None):
     """One click does it all: free tracking, then (with a key) Claude's look at the
-    key moments, with one progress bar. The report tabs are filled in at the end."""
+    key moments, with one progress bar. The report is filled in at the end."""
     bar = st.progress(0.0, text="Starting...")
     st.caption("Keep this page open. If it stops (or you close it), press Analyze again: "
                "it picks up where it left off.")
@@ -648,7 +648,7 @@ def run_analysis(game, mode, minutes, claude_key=None):
             share, text, start=tracking_share, size=1 - tracking_share))
     st.session_state[f"summary_{game['id']}"] = summary
     st.cache_data.clear()
-    st.rerun()          # redraw the report tabs (drawn before the analysis ran) with the new log
+    st.rerun()          # redraw the page so the report uses the new log
 
 
 def claude_step(game, key, progress):
@@ -676,8 +676,12 @@ def show_results(game_id):
     if not summary and not check.exists():
         return
     if summary:
-        st.success(f"Done: the app watched {summary['frames']} moments of the game. "
-                   "The report tabs at the top are filled in.")
+        st.success(f"Done: the app watched {summary['frames']} moments of the game, and "
+                   "the report is ready.")
+        st.button("📊 Open the report", type="primary", key=f"open_report_{game_id}",
+                  on_click=open_report)
+        st.caption("You can also get to every page of the report from the menu at the "
+                   "very top of the page.")
         c = st.columns(4)
         c[0].metric("Wide shots of play", summary["wide_frames"])
         c[1].metric("Ball found", f"{summary['ball_seen_share']:.0%}")
@@ -701,9 +705,10 @@ def show_results(game_id):
             st.warning("The two kits look alike on this film, so some players may be put on "
                        "the wrong team. Check the picture below.")
     if check.exists():
-        st.markdown("**Check the teams:** blue boxes should be the team you're analyzing, "
-                    "red boxes the other team, gray boxes referees and goalkeepers. If the "
-                    "colors are swapped, fix the kit colors above and analyze again.")
+        st.markdown("**Check the teams:** 🟦 blue boxes = the team you're analyzing, "
+                    "🟥 red boxes = the other team, 🟨 yellow boxes = referees. Goalkeepers get "
+                    "their team's color with a **GK** tag; the white circle is the ball. If the "
+                    "teams are swapped, fix the kit colors above and analyze again.")
         st.image(str(check), width="stretch")
 
 
@@ -844,23 +849,52 @@ def main():
     st.sidebar.caption("Fields are drawn with the team attacking left → right; "
                        "the top touchline is their left side.")
 
-    tabs = st.tabs(["⭐ Summary", f"🔵 {us['team']} (you)", f"🔴 {them['team']} (opponent)",
-                    "📋 Game plan", "➕ Add a game", "⚙️ Analysis progress"])
-    with tabs[0]:
+    page = report_menu(us, them)
+    if page == "summary":
         summary_tab(us, them)
-    with tabs[1]:
+    elif page == "us":
         team_tab(us, "your team")
-    with tabs[2]:
+    elif page == "them":
         team_tab(them, "opponent")
-    with tabs[3]:
+    elif page == "plan":
         plan_tab(us, them, sample)
-    with tabs[4]:
+    elif page == "add":
         if sample:
             st.info("Switch to *My games* in the sidebar to add your own film.")
         else:
             add_game_tab()
-    with tabs[5]:
+    else:
         progress_tab(cfg, sample)
+
+
+PAGES = ["summary", "us", "them", "plan", "add", "progress"]
+
+
+def report_menu(us, them):
+    """The big menu at the top of the page (report pages + adding a game).
+    Kept in st.session_state["page"], so a button elsewhere can open a page."""
+    names = {"summary": "⭐ Summary", "us": f"🔵 {us['team']} (you)",
+             "them": f"🔴 {them['team']} (opponent)", "plan": "📋 Game plan",
+             "add": "➕ Add & analyze a game", "progress": "⚙️ Progress"}
+    if st.session_state.get("page") not in PAGES:
+        st.session_state["page"] = "summary"
+    st.markdown("##### 📊 Your report")
+    st.segmented_control("Pages", PAGES, format_func=names.get, key="page",
+                         label_visibility="collapsed", on_change=_keep_a_page)
+    st.divider()
+    return st.session_state.get("page") or st.session_state.get("_last_page", "summary")
+
+
+def _keep_a_page():
+    """Clicking the open page again would leave none open: stay on it instead."""
+    if st.session_state.get("page") is None:
+        st.session_state["page"] = st.session_state.get("_last_page", "summary")
+    st.session_state["_last_page"] = st.session_state["page"]
+
+
+def open_report():
+    """Button callback: jump to the report's Summary page."""
+    st.session_state["page"] = st.session_state["_last_page"] = "summary"
 
 
 def show_version():

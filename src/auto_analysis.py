@@ -31,7 +31,7 @@ from src import analyzer, config, extract, ffmpeg_tools, tracking
 from src.detector import Detector
 
 MAX_WIDTH = 1600          # frames are shrunk to at most this width before measuring
-MEASURE_VERSION = 1       # bump when tracking.observe changes, so old measurements are redone
+MEASURE_VERSION = 3       # bump when tracking.observe changes, so old measurements are redone
 BATCH_SIZE = 50           # log entries saved per "batch" (progress file counts these)
 
 
@@ -178,6 +178,7 @@ def _minutes_text(seconds):
 
 def build_log(game, observations):
     """Observations -> log entries saved in logs/GAME_ID.json (Pass 1, replaced)."""
+    observations = tracking.clean_observations(observations)
     model = tracking.FilmModel(observations, game)
     if model.teams is None:
         raise AnalysisError("Couldn't find enough players in the video to tell the teams "
@@ -325,12 +326,17 @@ def summarize(entries, model):
 
 # ---------- team check picture ----------
 
-TEAM_BOX_COLORS = {"analyzed_team": (40, 120, 255), "other_team": (255, 60, 60), None: (200, 200, 200)}
+TEAM_BOX_COLORS = {"analyzed_team": (40, 120, 255), "other_team": (255, 60, 60),
+                   "referee": (255, 220, 0)}
+BALL_COLOR = (255, 255, 255)
 
 
 def save_team_check(game, observations, path, pictures=2):
-    """A couple of frames with boxes: blue = analyzed team, red = other, gray = neither."""
+    """A couple of frames with boxes: blue = analyzed team, red = other team,
+    yellow = referees. Goalkeepers get their team's color and a "GK" tag;
+    the ball gets a white circle."""
     import cv2
+    observations = tracking.clean_observations(observations)
     model = tracking.FilmModel(observations, game)
     wide = [o for o in observations if tracking.is_wide(o)]
     if not wide or model.teams is None:
@@ -341,21 +347,34 @@ def save_team_check(game, observations, path, pictures=2):
         frame = next(read_frames(path, obs["seconds"], 1.0, 1.0, MAX_WIDTH), (None, None))[1]
         if frame is None:
             continue
-        img = frame.copy()
-        for p in obs["persons"]:
-            color = TEAM_BOX_COLORS[model.teams.team_of(p[5])]
-            x, y, w, h = (int(v) for v in p[:4])
-            cv2.rectangle(img, (x, y), (x + w, y + h), color, 3)
-        for b in obs["balls"]:
-            cx, cy = int(b[0] + b[2] / 2), int(b[1] + b[3] / 2)
-            cv2.circle(img, (cx, cy), max(8, int(b[2])), (255, 230, 0), 3)
-        tiles.append(cv2.resize(img, (960, int(img.shape[0] * 960 / img.shape[1]))))
+        half = config.half_for(game, obs["seconds"])
+        tiles.append(draw_people(frame, obs, model, config.attacking_direction(game, half or 1)))
     if not tiles:
         return None
     out = tracking_dir(game["id"]) / "team_check.jpg"
     cv2.imwrite(str(out), cv2.cvtColor(np.vstack(tiles), cv2.COLOR_RGB2BGR),
-                [cv2.IMWRITE_JPEG_QUALITY, 80])
+                [cv2.IMWRITE_JPEG_QUALITY, 85])
     return out
+
+
+def draw_people(frame, obs, model, attacks, width=1280):
+    """One frame with a colored box on everyone on the pitch, scaled to `width`."""
+    import cv2
+    from src import pitch
+    fit = pitch.scale_fit([p[:4] for p in obs["persons"]])
+    aim = tracking.camera_aim(obs, model, fit) if fit else None
+    spot = tracking._spotter(obs, fit, aim) if aim is not None else None
+    img = frame.copy()
+    for person in tracking.people(obs, model, spot, fit, attacks):
+        color = TEAM_BOX_COLORS["referee" if person["role"] == "referee" else person["team"]]
+        x, y, w, h = (int(v) for v in person["box"])
+        cv2.rectangle(img, (x, y), (x + w, y + h), color, 3)
+        if person["role"] == "goalkeeper":
+            cv2.putText(img, "GK", (x, max(12, y - 6)), cv2.FONT_HERSHEY_SIMPLEX, 0.7, color, 2)
+    for b in obs["balls"]:
+        cx, cy = int(b[0] + b[2] / 2), int(b[1] + b[3] / 2)
+        cv2.circle(img, (cx, cy), max(8, int(b[2])), BALL_COLOR, 2)
+    return cv2.resize(img, (width, int(img.shape[0] * width / img.shape[1])))
 
 
 def main():

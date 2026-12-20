@@ -29,6 +29,13 @@ Coaches have no Claude Code or VS Code, so the app analyzes games itself
   pitch (halfway line, else lean of pitch stripes/lines, player height for scale);
   `src/tracking.py` writes log entries + turnovers/presses. No shots: those come
   from games.yaml goal times or the optional close look.
+- Teams (user, Dec 2026: every player must get the right box): shirt colors are
+  grouped, shades of one kit (sun/shadow) are joined (`teams.join_shades`), and a
+  frame may hold at most 3 "odd" shirts (`MAX_ODD_PER_FRAME`); the rest join the
+  nearest team. Odd shirt near a goal end = that end's goalkeeper, else referee.
+  People outside the touchlines (bench, stewards) are left out
+  (`pitch.touchlines`, `tracking.clean_observations`). Check picture: blue = analyzed
+  team, red = other, yellow = referees, GK tag, white circle = ball.
 - **Optional:** with an Anthropic API key (sidebar Settings, saved in git-ignored
   local_settings.yaml, or env/secrets `ANTHROPIC_API_KEY`), `src/claude_api.py`
   `ApiAnalyzer` sends Pass 2 key-moment grids to Claude (claude-opus-5-5) and the

@@ -46,6 +46,56 @@ def test_team_model_swaps_when_kits_swap():
     assert model.team_of(RED) == "analyzed_team"
 
 
+def test_team_model_keeps_a_kit_in_shade_with_its_team():
+    # Half the red team plays in shadow (darker red); they must still be red, not "odd".
+    rng = np.random.default_rng(4)
+    dark_red = [135, 35, 40]
+    shirts = _shirts(rng) + np.clip(np.array(dark_red) + rng.normal(0, 6, (150, 3)),
+                                    0, 255).astype(int).tolist()
+    model = teams.TeamModel(shirts, "red shirts", "white shirts")
+    assert model.team_of(dark_red) == "analyzed_team"
+    assert model.team_of(BLACK) is None
+
+
+def test_label_frame_allows_only_a_few_odd_shirts():
+    rng = np.random.default_rng(5)
+    model = teams.TeamModel(_shirts(rng), "red shirts", "white shirts")
+    frame = [RED] * 8 + [WHITE] * 8 + [BLACK] * 6        # 6 "odd": too many for one frame
+    labels = model.label_frame(frame)
+    assert labels.count("odd") == teams.MAX_ODD_PER_FRAME
+    assert labels[:8] == ["analyzed_team"] * 8 and labels[8:16] == ["other_team"] * 8
+
+
+def test_people_calls_odd_shirts_keepers_near_a_goal_else_referees():
+    rng = np.random.default_rng(6)
+    model = type("M", (), {})()
+    model.teams = teams.TeamModel(_shirts(rng), "red shirts", "white shirts")
+    obs = {"persons": [[100, 400, 20, 50, 0.9, BLACK], [800, 400, 20, 50, 0.9, BLACK],
+                       [1500, 400, 20, 50, 0.9, BLACK], [500, 400, 20, 50, 0.9, RED]]}
+    spot = lambda x, y: (x / 16, 50.0)                  # 1600 px wide = 0-100
+    out = tracking.people(obs, model, spot, None, analyzed_attacks="right")
+    assert [(p["role"], p["team"]) for p in out] == [
+        ("goalkeeper", "analyzed_team"), ("referee", None),
+        ("goalkeeper", "other_team"), ("player", "analyzed_team")]
+
+
+def test_clean_observations_drops_bench_and_borrows_a_hidden_line():
+    player = [700, 500, 20, 60, 0.9, RED]               # feet at 560, on the pitch
+    coach = [300, 760, 20, 60, 0.9, BLACK]              # feet at 820, below the near line
+    board = [900, 150, 20, 45, 0.9, WHITE]              # feet at 195, on the ad boards
+    seen = {"seconds": 0.0, "touchline": [0.0, 200.0], "far_line": None,
+            "near_line": [0.0, 780.0], "persons": [player, coach, board]}
+    hidden = dict(seen, seconds=8.0, near_line=None, bottom_grass=0.1)   # hidden by a roof
+    far_away = dict(seen, seconds=60.0, near_line=None, bottom_grass=0.1)
+    off_screen = dict(seen, seconds=4.0, near_line=None, bottom_grass=1.0)
+    out = tracking.clean_observations([seen, hidden, far_away, off_screen])
+    assert out[0]["persons"] == [player]
+    assert out[1]["persons"] == [player]                # borrowed from 8 s earlier
+    assert out[2]["persons"] == [player, coach]         # too far in time to borrow
+    assert out[3]["persons"] == [player, coach]         # line is below the picture: no guess
+    assert seen["persons"] == [player, coach, board]    # saved measurements untouched
+
+
 # ---------- pitch positions ----------
 
 def test_camera_aim_follows_lean():
