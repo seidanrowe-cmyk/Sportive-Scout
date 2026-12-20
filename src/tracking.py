@@ -40,16 +40,17 @@ def observe(frame, detector, seconds):
     mask, scale = pitch.grass_mask(frame)
     grass_rgb = teams.grass_color(frame, mask, scale)
     found = detector.detect(frame)
+    touchline = pitch.touchline_fit(mask, scale)
+    far_line, near_line = pitch.touchlines(frame, mask, touchline)
     persons = []
     for box in found["persons"]:
         feet_x, feet_y = box[0] + box[2] / 2, box[1] + box[3]
         if not pitch.on_grass(mask, scale, feet_x, feet_y):
-            continue                                 # crowd, bench, ad boards
+            continue                                 # crowd, stands
         persons.append([round(v, 1) for v in box[:4]] + [round(box[4], 2),
                                                           teams.shirt_rgb(frame, box, grass_rgb)])
     balls = [[round(v, 1) for v in b[:4]] + [round(b[4], 2)] for b in found["balls"]
              if pitch.on_grass(mask, scale, b[0] + b[2] / 2, b[1] + b[3] / 2)]
-    touchline = pitch.touchline_fit(mask, scale)
     halfway = pitch.halfway_line(frame, mask)
     return {
         "seconds": round(seconds, 1), "w": w, "h": h,
@@ -57,8 +58,44 @@ def observe(frame, detector, seconds):
         "lean": pitch.lean_angle(frame, mask),
         "touchline": [round(v, 5) for v in touchline] if touchline else None,
         "halfway": [round(v, 1) for v in halfway] if halfway else None,
+        "far_line": [round(v, 5) for v in far_line] if far_line else None,
+        "near_line": [round(v, 5) for v in near_line] if near_line else None,
+        "bottom_grass": round(float(mask[-3:].mean()), 2),   # 1.0 = touchline off the bottom
         "persons": persons, "balls": balls,
     }
+
+
+LINE_BORROW_SECONDS = 12     # a touchline hidden in one frame is borrowed from a frame this close
+
+
+def clean_observations(observations):
+    """Leave out people who are not on the pitch: outside a touchline (bench,
+    stewards, ball kids) or standing on the ad boards behind the far touchline.
+    When the near touchline is hidden in a frame (a bench roof in front of it;
+    not when the grass simply runs off the bottom of the picture), the line
+    from the nearest frame within LINE_BORROW_SECONDS is used. Returns
+    new observations; the saved ones are not changed."""
+    seen = [o for o in observations if o.get("near_line")]
+    out = []
+    for obs in observations:
+        near = obs.get("near_line")
+        if near is None and seen and obs.get("bottom_grass", 1.0) < 0.5:
+            other = min(seen, key=lambda o: abs(o["seconds"] - obs["seconds"]))
+            if abs(other["seconds"] - obs["seconds"]) <= LINE_BORROW_SECONDS:
+                near = other["near_line"]
+        top = obs.get("touchline")
+        keep = [p for p in obs["persons"]
+                if not pitch.off_pitch(p, obs.get("far_line"), near)
+                and not (top and _on_the_boards(p, top))]
+        out.append(dict(obs, persons=keep))
+    return out
+
+
+def _on_the_boards(box, top):
+    """Feet at (or above) the grass's top edge: an ad board picture, not a player."""
+    x, y, w, h = box[:4]
+    feet_x, feet_y = x + w / 2, y + h
+    return feet_y < top[0] * feet_x + top[1] + 0.2 * h
 
 
 # ---------- 2. what is learned from the whole film ----------
@@ -101,12 +138,8 @@ def frame_entry(obs, model, timestamp, analyzed_attacks="right"):
     if fit is None or aim is None:
         return entry
     spot = _spotter(obs, fit, aim)
-    players = []
-    for p in obs["persons"]:
-        team = model.teams.team_of(p[5])
-        x, y = spot(p[0] + p[2] / 2, p[1] + p[3])
-        players.append({"team": team, "xy": [x, y], "ppm": pitch.ppm_at(fit, p[1] + p[3]),
-                        "feet": (p[0] + p[2] / 2, p[1] + p[3])})
+    players = [pl for pl in people(obs, model, spot, fit, analyzed_attacks)
+               if pl["role"] != "referee"]
 
     ball, ball_found = _ball_spot(obs, spot, aim, players)
     possession = _possession(obs, players) if ball_found else None
@@ -120,8 +153,9 @@ def frame_entry(obs, model, timestamp, analyzed_attacks="right"):
     entry["_players"] = players                    # used by add_events, removed before saving
     entry["_ball_found"] = ball_found
 
-    mine = [pl for pl in players if pl["team"] == "analyzed_team"]
-    theirs = [pl for pl in players if pl["team"] == "other_team"]
+    outfield = [pl for pl in players if pl["role"] == "player"]    # shapes leave out keepers
+    mine = [pl for pl in outfield if pl["team"] == "analyzed_team"]
+    theirs = [pl for pl in outfield if pl["team"] == "other_team"]
     labelled = label_positions([pl["xy"] for pl in mine], analyzed_attacks)
     if labelled:
         entry["analyzed_team_positions"] = labelled["positions"]
@@ -134,6 +168,37 @@ def frame_entry(obs, model, timestamp, analyzed_attacks="right"):
     entry["analyzed_team_block"] = block_of([pl["xy"] for pl in mine], analyzed_attacks)
     entry["other_team_block"] = block_of([pl["xy"] for pl in theirs], other_side)
     return entry
+
+
+GOAL_AREA_X = 17             # odd shirt this close (0-100) to a goal end = its goalkeeper
+
+
+def people(obs, model, spot, fit, analyzed_attacks="right"):
+    """Everyone on the pitch in one frame: team, role and pitch spot.
+
+    Each is {"team": "analyzed_team"/"other_team"/None, "role": "player"/
+    "goalkeeper"/"referee", "xy", "ppm", "feet", "box"}. An odd shirt (not
+    either team's kit) near a goal end is that end's goalkeeper; anywhere else
+    it is a referee. `spot` may be None (pitch spot unknown): then odd shirts
+    are all called referees.
+    """
+    labels = model.teams.label_frame([p[5] for p in obs["persons"]])
+    defends_left = "analyzed_team" if analyzed_attacks == "right" else "other_team"
+    defends_right = "other_team" if defends_left == "analyzed_team" else "analyzed_team"
+    out = []
+    for p, label in zip(obs["persons"], labels):
+        feet = (p[0] + p[2] / 2, p[1] + p[3])
+        xy = list(spot(*feet)) if spot else None
+        role, team = "player", label
+        if label in ("odd", None):
+            role, team = "referee", None
+            if xy and xy[0] < GOAL_AREA_X:
+                role, team = "goalkeeper", defends_left
+            elif xy and xy[0] > 100 - GOAL_AREA_X:
+                role, team = "goalkeeper", defends_right
+        out.append({"team": team, "role": role, "xy": xy, "box": p[:4], "feet": feet,
+                    "ppm": pitch.ppm_at(fit, feet[1]) if fit else None})
+    return out
 
 
 def camera_aim(obs, model, fit):

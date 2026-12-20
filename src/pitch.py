@@ -220,6 +220,94 @@ def halfway_line(frame, mask):
 
 
 HALFWAY_MAX_LEAN = 35       # degrees from upright
+NEAR_LINE_MAX_TILT = 15     # degrees from flat: the near touchline runs across the screen
+TOUCHLINE_SPAN = 0.6        # share of the picture's width a touchline must run across (GUESS)
+
+
+def touchlines(frame, mask, grass_top=None):
+    """Find the two touchlines as long white lines running across the picture.
+
+    near: the lowest such line in the lower part of the picture (closest to the
+    camera). far: the highest such line, accepted only when it lies just below
+    the grass's top edge `grass_top` (slope, intercept), so a far box line is
+    never mistaken for it. People outside them are off the pitch (coaches,
+    stewards, ball kids, substitutes). Returns (far, near), each
+    (slope, intercept) in full-frame pixels (y = slope * x + intercept) or None.
+    """
+    import cv2
+    width = 960                  # thin lines vanish when the picture is shrunk more
+    h, w = frame.shape[:2]
+    s = width / w
+    small = cv2.resize(frame, (width, max(1, int(h * s))), interpolation=cv2.INTER_AREA)
+    hsv = cv2.cvtColor(small, cv2.COLOR_RGB2HSV)
+    field = cv2.resize(mask.astype(np.uint8), (small.shape[1], small.shape[0]),
+                       interpolation=cv2.INTER_NEAREST)
+    field = cv2.dilate(field, np.ones((9, 9), np.uint8))
+    grass = cv2.resize(mask.astype(np.uint8), (small.shape[1], small.shape[0]),
+                       interpolation=cv2.INTER_NEAREST)
+    white = ((hsv[..., 1] < 70) & (hsv[..., 2] > 150) & (field > 0)).astype(np.uint8) * 255
+    # A touchline is often broken up (players, a bench roof in front of it), so
+    # short pieces that lie on one straight line are added up.
+    segments = cv2.HoughLinesP(white, 1, np.pi / 180, threshold=40,
+                               minLineLength=int(0.08 * width), maxLineGap=20)
+    pieces = [tuple(float(v) for v in seg) for seg in
+              (segments.reshape(-1, 4) if segments is not None else [])
+              if seg[0] != seg[2] and
+              abs(np.degrees(np.arctan2(seg[3] - seg[1], seg[2] - seg[0]))) <= NEAR_LINE_MAX_TILT]
+    lines = []
+    for x1, y1, x2, y2 in pieces:
+        slope = (y2 - y1) / (x2 - x1)
+        inter = y1 - slope * x1
+        on_it = [p for p in pieces
+                 if abs(p[1] - (slope * p[0] + inter)) < 6 and abs(p[3] - (slope * p[2] + inter)) < 6]
+        span = max(max(p[0], p[2]) for p in on_it) - min(min(p[0], p[2]) for p in on_it)
+        if span < TOUCHLINE_SPAN * width:
+            continue                    # a box line ends at the goal line; a touchline runs across
+        xs = np.array([v for p in on_it for v in (p[0], p[2])])
+        ys = np.array([v for p in on_it for v in (p[1], p[3])])
+        fit_slope, fit_inter = np.polyfit(xs, ys, 1)
+        if _grass_both_sides(grass, fit_slope, fit_inter, xs.min(), xs.max()) < 0.5:
+            continue                    # the edge of a bench roof or an ad board
+        mid_y = (fit_slope * width / 2 + fit_inter) / s
+        lines.append((mid_y, (float(fit_slope), float(fit_inter / s))))
+    # Below the near touchline there can be more long straight edges (bench roofs,
+    # ad boards on a turf strip), so the HIGHEST line in the lower part is taken.
+    low = [ln for ln in lines if ln[0] > 0.55 * h]
+    near = min(low, key=lambda ln: ln[0])[1] if low else None
+    far = None
+    if grass_top is not None:
+        top_y = grass_top[0] * w / 2 + grass_top[1]
+        high = [ln for ln in lines if 0 <= ln[0] - top_y < 0.08 * h]
+        far = min(high, key=lambda ln: ln[0])[1] if high else None
+    return far, near
+
+
+def _grass_both_sides(grass, slope, inter, x0, x1, gap=5):
+    """Share of points along a line with grass just above AND just below it.
+    A painted line lies on the grass; the edge of a bench roof or board does not."""
+    h, w = grass.shape
+    hits = []
+    for x in np.linspace(x0, x1, 40):
+        y = slope * x + inter
+        xi, above, below = int(x), int(y - gap), int(y + gap)
+        if 0 <= xi < w and 0 <= above and below < h:
+            hits.append(bool(grass[above, xi]) and bool(grass[below, xi]))
+    return float(np.mean(hits)) if hits else 0.0
+
+
+def off_pitch(box, far_line, near_line):
+    """True when a person's feet are clearly outside a touchline (bench, stewards).
+    Lines are (slope, intercept) from `touchlines`, or None (then not checked).
+    A player taking a throw-in stands right on the line, so a margin of a quarter
+    of their height is allowed."""
+    x, y, w, h = box[:4]
+    feet_x, feet_y = x + w / 2, y + h
+    margin = 0.25 * h
+    if near_line and feet_y > near_line[0] * feet_x + near_line[1] + margin:
+        return True
+    if far_line and feet_y < far_line[0] * feet_x + far_line[1] - margin:
+        return True
+    return False
 
 
 def aim_from_halfway(line, fit, frame_w, frame_h):
