@@ -9,7 +9,7 @@ import yaml
 
 ROOT = Path(__file__).resolve().parent.parent
 # Shown at the bottom of the app's sidebar, so it's easy to tell which code is running.
-APP_VERSION = "Dec 20 (every player on a team)"
+APP_VERSION = "Dec 21 (coach packet PDF)"
 FILM_DIR = ROOT / "film"
 FRAMES_DIR = ROOT / "frames"
 LOGS_DIR = ROOT / "logs"

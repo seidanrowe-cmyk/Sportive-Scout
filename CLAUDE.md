@@ -77,6 +77,7 @@ Sportive-Scout/
     visualize.py        # field drawings: formation, heat maps, shot maps, charts
     insights.py         # strengths, weaknesses, counters, game plan matching
     report.py           # markdown reports + PNGs
+    coach_pdf.py        # the 4-page coach packet PDF (summary, plan, both teams), matplotlib only
     sample_data.py      # generates the fake demo logs
     games_store.py      # "Add a game" form -> games.yaml entry, film upload
     file_picker.py      # Browse button: the computer's own file window (tkinter)
@@ -85,6 +86,7 @@ Sportive-Scout/
     video_check.py      # is the video readable? plain-words reason if not (ffmpeg, broken download)
   local_settings.yaml   # last Browse folder, saved API key, on this computer (git-ignored)
   models/               # downloaded YOLOX-S model (git-ignored)
+  docs/                 # landing page (index.html + img/), served by GitHub Pages from /docs
 ```
 
 ## games.yaml
