@@ -99,6 +99,17 @@ attacking direction, kickoff and 2nd-half start times, goal times), then run
 that Claude Code can log by hand (see CLAUDE.md). The frame filter's dropped frames are
 in `frames/GAME_ID/pass1/skipped_preview.jpg`.
 
+## The coach packet (PDF)
+On the **⭐ Summary** or **📋 Game plan** page, click **Download the coach packet (PDF)**.
+You get 4 printable pages: the summary and drill, the game plan, and a scouting page
+for each team. From the command line: `python -m src.coach_pdf` (add `--sample` for the demo).
+
+## Landing page
+`docs/index.html` is a one-page site that explains the app to coaches. To put it online
+for free: on GitHub, **Settings → Pages → Build and deployment → Deploy from a branch**,
+pick `main` and `/docs`, then **Save**. It appears at
+`https://seidanrowe-cmyk.github.io/Sportive-Scout/` a minute later.
+
 ## Two versions: Fast and Regular
 Both versions watch the **whole game**:
 - **Fast:** a frame every 8 seconds. Roughly 10-20 minutes for a full game.
@@ -132,4 +143,5 @@ price first (about 3-5 cents per moment with Claude Opus 5.5).
 | Insights | `src/insights.py` | Strengths, weaknesses, counters, and the game plan |
 | Visuals | `src/visualize.py` | Field drawings and charts |
 | Reports | `src/report.py` | Markdown reports + PNGs in `reports/` |
+| Coach packet | `src/coach_pdf.py` | One 4-page PDF to print or send: summary, game plan, a scouting page per team (`python -m src.coach_pdf`) |
 | Interface | `app.py` | Streamlit page with team tabs, game plan, Analyze button and progress |

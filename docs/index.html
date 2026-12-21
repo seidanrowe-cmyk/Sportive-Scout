@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sportive Scout: your game film, turned into a practice plan</title>
+<meta name="description" content="Sportive Scout watches your soccer team's film and your next opponent's, then hands you three takeaways, one drill and a printable game plan. Free, and it runs on your own laptop.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  /* Colors: one dark base, one bright accent, orange for the opponent (the same
+     blue/orange pair the app's charts use, safe for red-green color blindness). */
+  :root {
+    --bg: #0b1016;
+    --surface: #111820;
+    --border: #263040;
+    --text: #eceef1;
+    --text-2: #a7afba;
+    --accent: #3d8ae6;
+    --accent-ink: #ffffff;
+    --button: #1f66c2;          /* darker than the accent so white text passes 4.5:1 */
+    --button-hover: #2a78d6;
+    --opponent: #eb6834;
+    --good: #1baf7a;
+    --radius: 12px;
+    --head: "Barlow Condensed", "Arial Narrow", system-ui, sans-serif;
+    --body: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body { margin: 0; overflow-x: clip; background: var(--bg); color: var(--text); font: 400 17px/1.6 var(--body); }
+  a { color: var(--accent); }
+  img { max-width: 100%; height: auto; display: block; }
+  .wrap { max-width: 1120px; margin: 0 auto; padding: 0 24px; }
+
+  nav { display: flex; align-items: center; justify-content: space-between; padding: 20px 0; }
+  .logo { font: 700 22px/1 var(--head); letter-spacing: .04em; text-transform: uppercase; color: var(--text); text-decoration: none; }
+  .logo span { color: var(--accent); }
+  nav .links { display: flex; gap: 24px; align-items: center; }
+  nav .links a { color: var(--text-2); text-decoration: none; font-size: 15px; }
+  nav .links a:hover, nav .links a:focus-visible { color: var(--text); }
+
+  .btn { display: inline-block; padding: 14px 22px; border-radius: 10px; font-weight: 600; text-decoration: none; font-size: 16px;
+         transition: transform .15s ease, background-color .15s ease; }
+  .btn-primary { background: var(--button); color: var(--accent-ink); }
+  .btn-primary:hover { background: var(--button-hover); transform: translateY(-1px); }
+  .btn-ghost { color: var(--text); border: 1px solid var(--border); }
+  .btn-ghost:hover { border-color: var(--text-2); }
+  nav .btn { padding: 9px 16px; font-size: 15px; }
+  :focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
+
+  .hero { display: grid; grid-template-columns: 1.05fr 1fr; gap: 56px; align-items: center; padding: 56px 0 72px; }
+  .eyebrow { font: 600 14px/1 var(--body); color: var(--good); letter-spacing: .08em; text-transform: uppercase; }
+  h1 { font: 700 clamp(44px, 6.4vw, 76px)/0.98 var(--head); margin: 16px 0 20px; letter-spacing: .005em; }
+  h1 em { font-style: normal; color: var(--accent); }
+  .lede { color: var(--text-2); font-size: 19px; max-width: 34em; margin: 0 0 28px; }
+  .ctas { display: flex; gap: 12px; flex-wrap: wrap; }
+  .fine { color: var(--text-2); font-size: 14px; margin-top: 16px; }
+
+  .stack { position: relative; min-height: 560px; }
+  .stack figure { margin: 0; position: absolute; width: 68%; border-radius: 8px; overflow: hidden;
+                  box-shadow: 0 30px 60px -20px rgba(0,0,0,.7), 0 0 0 1px rgba(255,255,255,.06); }
+  .stack .back { right: 0; top: 0; transform: rotate(3deg); }
+  .stack .front { left: 0; top: 40px; transform: rotate(-2deg); }
+
+  section { padding: 72px 0; border-top: 1px solid var(--border); }
+  h2 { font: 700 clamp(32px, 4vw, 44px)/1.05 var(--head); margin: 0 0 12px; }
+  .section-lede { color: var(--text-2); max-width: 40em; margin: 0 0 40px; }
+
+  .steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px; list-style: none; padding: 0; margin: 0; counter-reset: step; }
+  .steps li { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 24px; counter-increment: step; }
+  .steps li::before { content: counter(step); font: 700 44px/1 var(--head); color: var(--accent); display: block; margin-bottom: 10px; }
+  .steps h3, .grid h3 { font: 600 18px/1.3 var(--body); margin: 0 0 6px; }
+  .steps p, .grid p { margin: 0; color: var(--text-2); font-size: 16px; }
+
+  .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px; }
+  .grid div { padding: 22px; border-radius: var(--radius); background: var(--surface); border: 1px solid var(--border); }
+  .tag { display: inline-block; font-size: 12px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; margin-bottom: 8px; }
+  .tag.us { color: var(--accent); } .tag.them { color: var(--opponent); } .tag.plan { color: var(--good); }
+
+  .sample { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
+  .sample figure { margin: 0; }
+  .sample img { border-radius: 8px; box-shadow: 0 0 0 1px var(--border); }
+  .sample figcaption { color: var(--text-2); font-size: 14px; margin-top: 10px; }
+
+  .trust { display: grid; grid-template-columns: 1fr 1fr; gap: 40px; }
+  .trust ul { margin: 0; padding-left: 20px; color: var(--text-2); }
+  .trust li { margin-bottom: 10px; }
+  .trust strong { color: var(--text); }
+
+  .closer { text-align: center; padding: 88px 0; }
+  .closer h2 { font-size: clamp(36px, 5vw, 56px); }
+  .closer p { color: var(--text-2); margin: 0 auto 28px; max-width: 32em; }
+  footer { border-top: 1px solid var(--border); padding: 28px 0 40px; color: var(--text-2); font-size: 14px; }
+
+  @media (max-width: 880px) {
+    .hero, .sample, .trust { grid-template-columns: 1fr; }
+    .steps, .grid { grid-template-columns: 1fr; }
+    .stack { min-height: 0; aspect-ratio: 1 / 1; max-width: 460px; }
+    nav .links a:not(.btn) { display: none; }
+    section { padding: 56px 0; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+    .btn { transition: none; }
+    .btn-primary:hover { transform: none; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <nav aria-label="Main">
+    <a class="logo" href="#top">Sportive <span>Scout</span></a>
+    <div class="links">
+      <a href="#how">How it works</a>
+      <a href="#sample">Sample report</a>
+      <a class="btn btn-primary" href="https://github.com/seidanrowe-cmyk/Sportive-Scout">Get it free</a>
+    </div>
+  </nav>
+
+  <main id="top">
+    <header class="hero">
+      <div>
+        <p class="eyebrow">Soccer film analysis for coaches</p>
+        <h1>Your game film, turned into a <em>practice plan.</em></h1>
+        <p class="lede">Sportive Scout watches your team's film and your next opponent's. It hands you
+          three takeaways, one drill for this week and a printable game plan, with the film time
+          behind every point.</p>
+        <div class="ctas">
+          <a class="btn btn-primary" href="https://github.com/seidanrowe-cmyk/Sportive-Scout">Get Sportive Scout free</a>
+          <a class="btn btn-ghost" href="#sample">See a sample report</a>
+        </div>
+        <p class="fine">Runs on your own Mac or Windows laptop. Your film never leaves it.</p>
+      </div>
+      <div class="stack" aria-hidden="true">
+        <figure class="back"><img src="img/packet-scouting.webp" alt="" width="935" height="1210"></figure>
+        <figure class="front"><img src="img/packet-summary.webp" alt="" width="935" height="1210"></figure>
+      </div>
+    </header>
+
+    <section id="how" aria-labelledby="how-h">
+      <h2 id="how-h">Three steps, then you wait</h2>
+      <p class="section-lede">No accounts, no copying files around. Pick the video where it already is
+        on your computer and press one button.</p>
+      <ol class="steps">
+        <li><h3>Add two games</h3><p>One game of your team and one of the opponent. Type the team names
+          and pick the shirt colors.</p></li>
+        <li><h3>Press Analyze</h3><p>The app finds every player and the ball, sorts them into teams by
+          shirt color and maps where play happens. A full game takes about 10 to 20 minutes.</p></li>
+        <li><h3>Print the coach packet</h3><p>Summary, game plan and a scouting page for each team, on
+          four pages. Send it to your assistants or bring it to practice.</p></li>
+      </ol>
+    </section>
+
+    <section aria-labelledby="what-h">
+      <h2 id="what-h">What's in the report</h2>
+      <p class="section-lede">The things you'd want from an hour of film study, laid out so you can read
+        the important part in two minutes.</p>
+      <div class="grid">
+        <div><span class="tag plan">Game plan</span><h3>Three takeaways and a drill</h3>
+          <p>Their weakness to use, their strength to stop, and our weakness to fix, with a drill that
+          fixes it.</p></div>
+        <div><span class="tag them">Opponent</span><h3>Shape with and without the ball</h3>
+          <p>How they line up, how deep they defend, and which side they attack down.</p></div>
+        <div><span class="tag them">Opponent</span><h3>Where they lose the ball</h3>
+          <p>A field map of their turnovers, so you know where to press.</p></div>
+        <div><span class="tag us">Your team</span><h3>Heat maps</h3>
+          <p>Where the ball is when you have it and when you don't, zone by zone.</p></div>
+        <div><span class="tag us">Your team</span><h3>Shots and goals</h3>
+          <p>Shot maps and which positions score, for both teams.</p></div>
+        <div><span class="tag plan">Proof</span><h3>Film times on every claim</h3>
+          <p>"Seen 10 times, check 21:40, 30:00, 36:44." If it was only seen once, the report says so.</p></div>
+      </div>
+    </section>
+
+    <section id="sample" aria-labelledby="sample-h">
+      <h2 id="sample-h">A sample coach packet</h2>
+      <p class="section-lede">Two of the four pages, made from the app's demo games. The teams are made up.</p>
+      <div class="sample">
+        <figure>
+          <img src="img/packet-summary.webp" width="935" height="1210" loading="lazy"
+               alt="Summary page: three numbered takeaways (sit deep without the ball, dangerous on the counter, caught on the counter) and a 15-minute rest defense drill with setup and coaching point.">
+          <figcaption>Page 1: the summary a coach reads first.</figcaption>
+        </figure>
+        <figure>
+          <img src="img/packet-scouting.webp" width="935" height="1210" loading="lazy"
+               alt="Opponent scouting page: possession, shots and goals, a formation drawing, a ball heat map, a map of where they lose the ball, a shot map, and lists of strengths and weaknesses.">
+          <figcaption>Page 3: the opponent's scouting page.</figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <section aria-labelledby="trust-h">
+      <div class="trust">
+        <div>
+          <h2 id="trust-h">Your film stays yours</h2>
+          <p class="section-lede">Team film shows students. Sportive Scout is built so it doesn't have to go anywhere.</p>
+        </div>
+        <ul>
+          <li><strong>Runs on your laptop.</strong> The video is read where it is. Nothing is uploaded.</li>
+          <li><strong>Free by default.</strong> Player and ball tracking runs on your own computer at no cost.</li>
+          <li><strong>Optional AI close look.</strong> Add your own Claude API key to have shots and set pieces
+            checked frame by frame. The app shows the price first and stops at about $3.44 a game.</li>
+          <li><strong>Honest about what it can't see.</strong> Every finding says how strong the pattern is,
+            so you know what to double-check on film.</li>
+        </ul>
+      </div>
+    </section>
+
+    <section class="closer" aria-labelledby="closer-h">
+      <h2 id="closer-h">Spend Sunday night on the plan, not the film.</h2>
+      <p>Free download for Mac and Windows. Try the demo report first, then add your own games.</p>
+      <a class="btn btn-primary" href="https://github.com/seidanrowe-cmyk/Sportive-Scout">Get Sportive Scout free</a>
+    </section>
+  </main>
+</div>
+<footer>
+  <div class="wrap">Sportive Scout · Soccer film analysis for high school and club coaches.</div>
+</footer>
+</body>
+</html>

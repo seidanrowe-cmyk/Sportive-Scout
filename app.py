@@ -8,7 +8,7 @@ from pathlib import Path
 import matplotlib.pyplot as plt
 import streamlit as st
 
-from src import (auto_analysis, claude_api, coach_summary, config, drive_link, file_picker,
+from src import (auto_analysis, claude_api, coach_pdf, coach_summary, config, drive_link, file_picker,
                  games_store, local_videos, sample_data, video_check, visualize as viz)
 from src.detector import DetectorUnavailable
 from src.aggregate import team_profile
@@ -79,8 +79,24 @@ def summary_tab(us, them):
             st.caption(d["why"])
             st.markdown(f"**Set up:** {d['setup']}  \n**How it works:** {d['how']}  \n"
                         f"**Coaching point:** {d['point']}")
-    st.download_button("Download this summary", coach_summary.markdown(us, them, summary),
+    packet_button(us, them, "summary")
+    st.download_button("Download this summary as text", coach_summary.markdown(us, them, summary),
                        file_name="coach_summary.md", icon="📄")
+
+
+@st.cache_data(show_spinner="Making the PDF...")
+def _packet_bytes(_us, _them, fingerprint):
+    return coach_pdf.build_pdf(_us, _them)
+
+
+def packet_button(us, them, where):
+    """One click: a 4-page PDF (summary, game plan, both teams) to print or send."""
+    data = _packet_bytes(us, them, (us["team"], them["team"], st.session_state.get("_fp")))
+    name = f"{viz.slugify(us['team'])}_vs_{viz.slugify(them['team'])}_coach_packet.pdf"
+    st.download_button("Download the coach packet (PDF)", data, file_name=name,
+                       mime="application/pdf", icon="🖨️", type="primary", key=f"pdf_{where}",
+                       help="Summary, game plan and a scouting page for each team. "
+                            "Prints on 4 pages; easy to send to assistant coaches.")
 
 
 def team_tab(p, label):
@@ -212,6 +228,7 @@ def plan_tab(us, them, sample):
     st.divider()
     _, _, reports_dir = source_paths(sample)
     images = reports_dir / "images"
+    packet_button(us, them, "plan")
     st.download_button("Download game plan (.md)",
                        game_plan_markdown(us, them, plan, images, reports_dir),
                        file_name="game_plan.md")
@@ -844,6 +861,7 @@ def main():
         add_game_tab()
         return
     cfg, us, them = load_profiles(sample, logs_fingerprint(logs_dir), games_file.stat().st_mtime)
+    st.session_state["_fp"] = (sample, logs_fingerprint(logs_dir), games_file.stat().st_mtime)
 
     st.sidebar.markdown(f"**Your team:** {us['team']}  \n**Opponent:** {them['team']}")
     st.sidebar.caption("Fields are drawn with the team attacking left → right; "
