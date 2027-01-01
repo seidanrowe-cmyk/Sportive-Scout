@@ -1,0 +1,6 @@
+<details class="more options">
+  <summary>Analysis options</summary>
+  <label class="check"><input type="checkbox" name="quick"><span>Only watch the first 5 minutes, to check the colors and sides are right</span></label>
+  <label class="check"><input type="checkbox" name="mode" value="regular"><span>Look twice as often. Takes twice as long and catches more quick moments</span></label>
+</details>
+{% if key %}<label class="check"><input type="checkbox" name="claude" checked><span>Have Claude look closely at the key moments (at most ${{ '%.2f'|format(claude_cost) }}, charged to your key)</span></label>{% endif %}

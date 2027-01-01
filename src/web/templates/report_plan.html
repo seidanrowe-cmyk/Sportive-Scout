@@ -1,0 +1,19 @@
+{% extends "report_base.html" %}
+{% block report %}
+<h1>How to play {{ them.team }}</h1>
+{% for c in plan.context %}<p class="quiet">{{ c[:1]|upper ~ c[1:] }}</p>{% endfor %}
+{% macro group(title, items, match, empty) %}
+<section class="plan"><h2>{{ title }}</h2>
+{% for m in items %}<article class="finding"><h3>{{ m['item'].action or m['item'].title }}</h3><p>{{ m['item'].title }}. {{ m['item'].detail }}</p>{{ strength(m['item'].evidence) }}{% if m.matches %}<p class="match">{{ match }} {{ m.matches|join('; ') }}</p>{% endif %}{{ moments(m['item'].moments) }}</article>
+{% else %}<p class="quiet">{{ empty }}</p>{% endfor %}</section>
+{% endmacro %}
+{{ group('When we attack', plan.exploit, 'This suits us:', 'No clear weakness seen yet.') }}
+{{ group('When we defend', plan.counter, 'Take extra care, this is a weak spot of ours:', 'No clear strength seen yet.') }}
+<div class="two lists">
+<section><h2>Set pieces</h2>{% for n in plan.set_pieces %}<p>{{ n }}</p>{% endfor %}</section>
+<section><h2>First 15 minutes</h2>
+{% if plan.first_15 %}<p class="quiet">Tick these off from the bench. If one is wrong, change the plan.</p>
+<ul class="ticks" data-ticks="{{ us.team }}|{{ them.team }}|{{ source }}">{% for c in plan.first_15 %}<li><label class="check"><input type="checkbox" value="{{ c }}"><span>{{ c }}</span></label></li>{% endfor %}</ul>
+{% else %}<p class="quiet">Nothing to check until a film of {{ them.team }} has been watched.</p>{% endif %}</section>
+</div>
+{% endblock %}

@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block title %}Sportive Scout{% endblock %}</title>
+<meta name="description" content="{% block description %}Soccer film in, scouting report and game plan out.{% endblock %}">
+<meta name="theme-color" content="#F5F7F3">
+<link rel="icon" href="{{ url_for('static', filename='mark.svg') }}" type="image/svg+xml">
+<link rel="preload" href="{{ url_for('static', filename='fonts/archivo.woff2') }}" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="{{ url_for('static', filename='site.css') }}?v={{ version|urlencode }}">
+{% block head %}{% endblock %}
+</head>
+<body class="{% block body_class %}{% endblock %}">
+<a class="skip" href="#main">Skip to the page</a>
+{% block header %}
+<header class="top">
+  <a class="brand" href="{{ url_for('home') }}"><img src="{{ url_for('static', filename='mark.svg') }}" alt="" width="26" height="26">Sportive Scout</a>
+  <nav aria-label="Main">
+    <a href="{{ url_for('films') }}" {% if section == 'films' %}aria-current="page"{% endif %}>Films</a>
+    <a href="{{ url_for('report', source='report') }}" {% if section == 'report' %}aria-current="page"{% endif %}>Report</a>
+    <a href="{{ url_for('report', source='sample') }}" {% if section == 'sample' %}aria-current="page"{% endif %}>Sample</a>
+    <a href="{{ url_for('settings') }}" {% if section == 'settings' %}aria-current="page"{% endif %}>Settings</a>
+  </nav>
+</header>
+{% endblock %}
+<main id="main">{% block main %}{% endblock %}</main>
+{% block footer %}
+<footer class="foot">
+  <p>Your film stays on this computer.</p>
+  <p><a href="{{ url_for('about') }}">About Sportive Scout</a></p>
+  <p class="quiet">Version {{ version }}</p>
+</footer>
+{% endblock %}
+<script src="{{ url_for('static', filename='site.js') }}?v={{ version|urlencode }}" defer></script>
+{% block scripts %}{% endblock %}
+</body>
+</html>

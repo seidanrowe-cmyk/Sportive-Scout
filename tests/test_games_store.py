@@ -32,7 +32,7 @@ def test_add_game_replaces_examples_and_sets_matchup(tmp_path):
     games_store.add_game(games_store.build_entry(form()), games_file)
 
     cfg = config.load_config(games_file)
-    assert cfg["matchup"] == {"our_team": "Lions", "opponent": ""}
+    assert cfg["matchup"] == {"our_team": "Lions", "opponent": "Eagles"}
     assert [g["id"] for g in cfg["games"]] == ["lions_vs_eagles"]
     game = cfg["games"][0]
     assert game["kit_colors"]["analyzed_team"] == "red shirts, white shorts"
@@ -87,3 +87,45 @@ def test_film_folder_is_remembered(tmp_path):
     assert games_store.load_film_folder(settings) is None
     games_store.save_film_folder(tmp_path / "Game film", settings)
     assert games_store.load_film_folder(settings) == tmp_path / "Game film"
+
+
+# ---------- fixing, deleting and choosing the matchup ----------
+
+def two_games(tmp_path):
+    games_file = tmp_path / "games.yaml"
+    games_store.add_game(games_store.build_entry(form()), games_file)
+    games_store.add_game(games_store.build_entry(form(
+        id="hawks_vs_bears", team_analyzed="opponent", analyzed_team_name="Hawks",
+        other_team_name="Bears")), games_file)
+    return games_file
+
+
+def test_renaming_a_team_renames_it_in_the_matchup(tmp_path):
+    games_file = two_games(tmp_path)
+    games_store.update_game("lions_vs_eagles", {"analyzed_team_name": "U-High"}, games_file)
+    assert config.load_config(games_file)["matchup"]["our_team"] == "U-High"
+
+
+def test_delete_game_removes_its_data_but_never_the_film(tmp_path):
+    games_file = two_games(tmp_path)
+    film = tmp_path / "lions.mp4"
+    film.write_bytes(b"film")
+    logs, frames = tmp_path / "logs", tmp_path / "frames"
+    (frames / "lions_vs_eagles" / "tracking").mkdir(parents=True)
+    logs.mkdir()
+    (logs / "lions_vs_eagles.json").write_text("[]")
+    assert games_store.delete_game("lions_vs_eagles", games_file, logs, frames)
+    cfg = config.load_config(games_file)
+    assert [g["id"] for g in cfg["games"]] == ["hawks_vs_bears"]
+    assert cfg["matchup"]["our_team"] == ""            # no film of them left
+    assert film.exists() and not (logs / "lions_vs_eagles.json").exists()
+    assert not (frames / "lions_vs_eagles").exists()
+    assert not games_store.delete_game("../etc", games_file, logs, frames)
+
+
+def test_matchup_can_be_any_two_teams(tmp_path):
+    games_file = two_games(tmp_path)
+    games = config.load_config(games_file)["games"]
+    assert games_store.team_names(games) == ["Lions", "Eagles", "Hawks", "Bears"]
+    games_store.set_matchup("Bears", "Lions", games_file)
+    assert config.load_config(games_file)["matchup"] == {"our_team": "Bears", "opponent": "Lions"}

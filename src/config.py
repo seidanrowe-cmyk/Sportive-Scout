@@ -8,8 +8,8 @@ from pathlib import Path
 import yaml
 
 ROOT = Path(__file__).resolve().parent.parent
-# Shown at the bottom of the app's sidebar, so it's easy to tell which code is running.
-APP_VERSION = "Dec 21 (coach packet PDF)"
+# Shown at the bottom of every page, so it's easy to tell which code is running.
+APP_VERSION = "Jan 1, 2027"
 FILM_DIR = ROOT / "film"
 FRAMES_DIR = ROOT / "frames"
 LOGS_DIR = ROOT / "logs"
@@ -46,7 +46,7 @@ def format_time(seconds):
 
 def load_config(path=GAMES_FILE):
     """Read games.yaml and return {"matchup": {...}, "games": [...]}."""
-    with open(path) as f:
+    with open(path, encoding="utf-8", errors="replace") as f:
         data = yaml.safe_load(f) or {}
     games = [_prepare_game(g) for g in data.get("games") or []]
     return {"matchup": data.get("matchup") or {}, "games": games}

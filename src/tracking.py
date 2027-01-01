@@ -39,7 +39,7 @@ def observe(frame, detector, seconds):
     h, w = frame.shape[:2]
     mask, scale = pitch.grass_mask(frame)
     grass_rgb = teams.grass_color(frame, mask, scale)
-    found = detector.detect(frame)
+    found = detector.detect(frame, mask)
     touchline = pitch.touchline_fit(mask, scale)
     far_line, near_line = pitch.touchlines(frame, mask, touchline)
     persons = []

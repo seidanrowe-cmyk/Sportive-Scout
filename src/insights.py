@@ -48,6 +48,8 @@ def finding(kind, title, detail, count, items=(), tags=(), action="",
     stamps = [f"{e['timestamp']}" for e in items if e.get("timestamp")]
     return {"kind": kind, "title": title, "detail": detail, "count": count,
             "evidence": share_evidence(count) if share else evidence_label(count), "timestamps": stamps[:12],
+            "moments": [{"time": e["timestamp"], "game": e.get("game_id")}
+                        for e in items if e.get("timestamp")][:12],
             "tags": list(tags), "action": action}
 
 
@@ -126,8 +128,8 @@ def strengths(p):
             "strength", f"Dangerous on the counter ({len(counters)} counters)",
             "They attack quickly after winning the ball.", len(counters),
             items=counters, tags=["counter"],
-            action="When we attack, keep 2-3 players behind the ball (rest defense) and "
-                   "foul tactically early in their counter if needed."))
+            action="When we attack, keep 2 or 3 players behind the ball, and get back "
+                   "fast when we lose it."))
 
     presses = events_of(p["events_for"], "press")
     if len(presses) >= 5 and share_of(p["block_out"], "high") >= 35:
@@ -272,11 +274,11 @@ def context_notes(p):
         if g.get("playoff"):
             notes.append(f"vs {vs}: playoff game, so expect a similar high-stakes approach.")
         if g.get("final_score"):
-            notes.append(f"vs {vs}: final score {g['final_score']} (game state affects tactics).")
+            notes.append(f"vs {vs}: finished {g['final_score']}.")
     if p["minutes_covered"] < 45:
         notes.append(f"Only {p['minutes_covered']:.0f} minutes analyzed so far; treat patterns as early reads.")
     if p["avg_confidence"] and p["avg_confidence"] < 0.5:
-        notes.append(f"Average confidence is low ({p['avg_confidence']:.2f}); the film was hard to read.")
+        notes.append("The film was hard to read in places, so double-check the main points on film.")
     return notes
 
 
@@ -306,15 +308,21 @@ def _match(item, candidates):
 
 
 def _set_piece_notes(us, them):
+    """What was seen at set pieces. The free tracking can't see them, so a team
+    nobody looked at closely gets no "0 corners" line."""
     notes = []
     for p, label in ((them, "They"), (us, "We")):
         sp_for = _with_build_up(p["shots_for"], "set_piece")
         sp_against = _with_build_up(p["shots_against"], "set_piece")
         corners = events_of(p["events_for"], "set_piece", subtype="corner")
-        notes.append(f"{label} ({p['team']}): {len(corners)} corners logged, "
-                     f"{len(sp_for)} shots from set pieces, "
-                     f"{len(sp_against)} set-piece shots conceded.")
-    return notes
+        looked = p.get("shots_counted", True) or p.get("close_looks")
+        if not (looked or sp_for or sp_against or corners):
+            continue
+        notes.append(f"{label} ({p['team']}): {_plural(len(corners), 'corner')} seen, "
+                     f"{_plural(len(sp_for), 'shot')} from set pieces, "
+                     f"{_plural(len(sp_against), 'set-piece shot')} conceded.")
+    return notes or ["Set pieces weren't watched. Type in the goals, or turn on Claude's close "
+                     "look, to get them here."]
 
 
 def _first_15(them, their_s, their_w):

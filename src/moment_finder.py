@@ -227,7 +227,7 @@ def all_moments(game, fast, video=None, notes=None):
     moments += [{"seconds": s, "why": "coach"} for s in game.get("must_see_s", [])]
 
     log_file = config.LOGS_DIR / f"{game['id']}.json"
-    log = json.loads(log_file.read_text()) if log_file.exists() else []
+    log = json.loads(log_file.read_text(encoding="utf-8")) if log_file.exists() else []
     moments += [{"seconds": m["seconds"], "why": m["event"]} for m in logged_moments(game, log)]
 
     if fast and game.get("use_sound", True):
@@ -246,7 +246,7 @@ def _replays_for(game):
     path = config.FRAMES_DIR / game["id"] / "pass1" / "manifest.json"
     if not path.exists():
         return []
-    manifest = json.loads(path.read_text())
+    manifest = json.loads(path.read_text(encoding="utf-8"))
     timeline = frame_timeline(manifest)
     if not timeline:
         return []

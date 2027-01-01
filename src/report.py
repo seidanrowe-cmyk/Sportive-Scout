@@ -21,9 +21,10 @@ def build(cfg, logs_dir, reports_dir):
     for p in (us, them):
         pngs = save_all(p, images)
         path = reports_dir / f"{slugify(p['team'])}_report.md"
-        path.write_text(team_report(p, pngs, reports_dir))
+        path.write_text(team_report(p, pngs, reports_dir), encoding="utf-8")
     plan = game_plan(us, them)
-    (reports_dir / "game_plan.md").write_text(game_plan_markdown(us, them, plan, images, reports_dir))
+    (reports_dir / "game_plan.md").write_text(
+        game_plan_markdown(us, them, plan, images, reports_dir), encoding="utf-8")
     return us, them, plan
 
 

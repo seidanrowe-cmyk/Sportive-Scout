@@ -135,7 +135,8 @@ def _takeaway(kind, f, team):
         action = drill["point"] if drill else "Work on this in training this week."
     return {"kind": kind, "label": KIND_LABEL[kind], "team": team,
             "title": f["title"], "action": action, "evidence": f["evidence"],
-            "count": f["count"], "timestamps": f["timestamps"][:3]}
+            "count": f["count"], "timestamps": f["timestamps"][:3],
+            "moments": f.get("moments", [])[:3], "tags": f["tags"]}
 
 
 def build(us, them):

@@ -5,11 +5,14 @@ can also be used in the paid app later). The model file (about 35 MB) is
 downloaded from GitHub the first time and kept in models/ (git-ignored). It runs
 with onnxruntime, so no GPU and no big AI library is needed.
 
-Broadcast-style film shows players small and the ball tiny, so the frame is cut
-into 6 overlapping tiles (3 across, 2 down) and each tile is checked at full
-detail. Boxes found twice where tiles overlap are merged.
+Game film shows players small and the ball tiny, so the frame is cut into
+overlapping square tiles and each tile is checked at full detail. How big the
+tiles are depends on how tall the players look in THIS film (`tune`): an
+extra-wide view of the whole pitch needs many small tiles, a TV broadcast only a
+few big ones. Tiles with no grass in them are skipped. Boxes found twice where
+tiles overlap are merged.
 
-Speed: about 0.5-1 second per frame on a normal laptop.
+Speed: about 0.07 seconds per tile on a normal laptop, so 0.5-3 s per frame.
 """
 import hashlib
 import time
@@ -33,8 +36,10 @@ PERSON, BALL = 0, 32                # COCO class numbers used by the model
 PERSON_MIN_SCORE = 0.3
 BALL_MIN_SCORE = 0.2
 OVERLAP_IOU = 0.45                  # boxes overlapping this much are the same thing
-TILE_COLS, TILE_ROWS = 3, 2
-TILE_OVERLAP = 0.12                 # share of a tile shared with its neighbour
+TILE_OVERLAP = 0.15                 # share of a tile shared with its neighbour
+GOOD_HEIGHT = 52                    # the model finds players best when they look this tall (px)
+MIN_TILE, MAX_TILE = 200, 1000      # tile side in film pixels
+DEFAULT_TILE = 580
 
 
 class DetectorUnavailable(RuntimeError):
@@ -104,16 +109,39 @@ class Detector:
         self.input_name = self.session.get_inputs()[0].name
         self.size = self.session.get_inputs()[0].shape[2]       # 640
         self.grid, self.strides = _anchor_grid(self.size)
+        self.tile = DEFAULT_TILE                                 # see tune()
 
-    def detect(self, frame):
-        """frame: H x W x 3 RGB uint8. Returns {"persons": [...], "balls": [...]},
+    def detect(self, frame, mask=None):
+        """frame: H x W x 3 RGB uint8. `mask`: optional small grass mask, to skip
+        tiles with no pitch in them. Returns {"persons": [...], "balls": [...]},
         each a list of (x, y, w, h, score) in frame pixels."""
         persons, balls = [], []
-        for x0, y0, tile in _tiles(frame):
+        for x0, y0, tile in tiles(frame, self.tile, mask):
             p, b = self._detect_tile(tile)
             persons += [(x + x0, y + y0, w, h, s) for x, y, w, h, s in p]
             balls += [(x + x0, y + y0, w, h, s) for x, y, w, h, s in b]
         return {"persons": merge_boxes(persons), "balls": merge_boxes(balls)}
+
+    def tune(self, frames, masks=None):
+        """Learn the tile size from a few frames of this film. Tries the size that
+        suits a broadcast, then smaller ones, and keeps what the players' height
+        asks for. Returns their usual height in pixels, or None if nobody was found."""
+        masks = masks or [None] * len(frames)
+        best = None                                   # (people found, usual height)
+        h, w = frames[0].shape[:2]
+        sizes = {int(np.clip(v, MIN_TILE, MAX_TILE)) for v in (h * 0.6, h * 0.4, w / 10)}
+        for size in sorted(sizes, reverse=True):
+            self.tile = size
+            tall = [p[3] for f, m in zip(frames, masks) for p in self.detect(f, m)["persons"]]
+            if tall and (best is None or len(tall) > best[0]):
+                best = (len(tall), float(np.median(tall)))
+            if len(tall) >= 14 * len(frames):
+                break                                 # plenty: no need to look closer
+        if best is None:
+            self.tile = DEFAULT_TILE
+            return None
+        self.tile = int(np.clip(self.size * best[1] / GOOD_HEIGHT, MIN_TILE, MAX_TILE))
+        return best[1]
 
     def _detect_tile(self, tile):
         size = self.size
@@ -145,23 +173,46 @@ def _anchor_grid(size):
     return np.concatenate(grids).astype(np.float32), np.concatenate(strides).astype(np.float32)
 
 
-def _tiles(frame):
-    """Overlapping pieces of the frame: [(x0, y0, piece)]."""
+def _starts(length, tile):
+    """Where tiles start along one side so they cover it, overlapping a little."""
+    if length <= tile:
+        return [0]
+    n = int(np.ceil((length - tile) / (tile * (1 - TILE_OVERLAP)))) + 1
+    return [int(round(v)) for v in np.linspace(0, length - tile, n)]
+
+
+def tiles(frame, size, mask=None):
+    """Overlapping square pieces of the part of the frame with grass: [(x0, y0, piece)].
+    Starts one player's height above the grass, so heads are not cut off."""
     h, w = frame.shape[:2]
-    tw = int(w / (TILE_COLS - (TILE_COLS - 1) * TILE_OVERLAP))
-    th = int(h / (TILE_ROWS - (TILE_ROWS - 1) * TILE_OVERLAP))
+    top = bottom = None
+    if mask is not None and mask.any():
+        rows = np.flatnonzero(mask.mean(axis=1) > 0.05)
+        if rows.size:
+            to_px = h / mask.shape[0]
+            top = max(0, int(rows[0] * to_px - 0.12 * size))
+            bottom = min(h, int((rows[-1] + 1) * to_px))
+    top, bottom = (0, h) if top is None else (top, bottom)
     out = []
-    for r in range(TILE_ROWS):
-        y0 = min(h - th, int(r * th * (1 - TILE_OVERLAP)))
-        for c in range(TILE_COLS):
-            x0 = min(w - tw, int(c * tw * (1 - TILE_OVERLAP)))
-            out.append((x0, y0, frame[y0:y0 + th, x0:x0 + tw]))
+    for dy in _starts(bottom - top, size):
+        for x0 in _starts(w, size):
+            y0 = top + dy
+            if mask is not None and mask.any():
+                sy, sx = mask.shape[0] / h, mask.shape[1] / w
+                piece = mask[int(y0 * sy):int((y0 + size) * sy) + 1,
+                             int(x0 * sx):int((x0 + size) * sx) + 1]
+                if piece.mean() < 0.03:
+                    continue                          # sky, trees, stands
+            out.append((x0, y0, frame[y0:min(bottom, y0 + size), x0:x0 + size]))
     return out
 
 
 def _resize(img, w, h):
+    """Shrink with area averaging, enlarge smoothly. (Area averaging when enlarging
+    gives blocky pictures in which the model finds nobody.)"""
     import cv2
-    return cv2.resize(img, (w, h), interpolation=cv2.INTER_AREA)
+    grow = h > img.shape[0]
+    return cv2.resize(img, (w, h), interpolation=cv2.INTER_LINEAR if grow else cv2.INTER_AREA)
 
 
 def iou(a, b):

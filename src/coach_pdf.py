@@ -202,10 +202,15 @@ def plan_page(pdf, us, them):
 
 # ---------- pages 3-4: team pages ----------
 
+def _shots_known(p):
+    return p.get("shots_counted", True) or p.get("close_looks")
+
+
 def _stat_row(pg, p):
     poss = p["possession_pct"]
     stats = [("Possession", f"{poss:.0f}%" if poss is not None else "–"),
-             ("Shots", str(len(p["shots_for"]))), ("Goals", str(len(p["goals_for"]))),
+             # The free analysis doesn't see shots, so a 0 would be untrue.
+             ("Shots", str(len(p["shots_for"])) if _shots_known(p) else "–"), ("Goals", str(len(p["goals_for"]))),
              ("Conceded", str(len(p["goals_against"]))),
              ("Minutes watched", f"{p['minutes_covered']:.0f}")]
     col = (PAGE_W - 2 * MARGIN) / len(stats)
@@ -254,7 +259,8 @@ def team_page(pdf, p, role):
     h = max(pg.image(form, lx, img_w), pg.image(heat, rx, img_w))
     pg.y += h + 0.1
     turn = viz.count_map(p["turnovers"], "Where they lose the ball")
-    shots = viz.shot_map(p["shots_for"], "Shots taken")
+    shots = (viz.shot_map(p["shots_for"], "Shots taken") if _shots_known(p)
+             else viz.heat_map(p["heat_out"], "Where the ball is when the others have it"))
     h = max(pg.image(turn, lx, img_w), pg.image(shots, rx, img_w))
     pg.y += h + 0.15
     top = pg.y

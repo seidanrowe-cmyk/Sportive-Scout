@@ -274,7 +274,7 @@ def pass1_mode(game):
     """The mode Pass 1 was run in (so Pass 2 can match it)."""
     path = config.FRAMES_DIR / game["id"] / "pass1" / "manifest.json"
     if path.exists():
-        mode = json.loads(path.read_text()).get("mode", DEFAULT_MODE)
+        mode = json.loads(path.read_text(encoding="utf-8")).get("mode", DEFAULT_MODE)
         return MODE_ALIASES.get(mode, mode)
     return DEFAULT_MODE
 

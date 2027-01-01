@@ -1,0 +1,72 @@
+{% extends "base.html" %}
+{% block title %}{{ game.analyzed_team_name }} vs {{ game.other_team_name }}{% endblock %}
+{% set st = state.status %}
+{% set busy = st in ('waiting', 'running', 'stopping') %}
+{% set ready = st in ('done', 'quick') %}
+{% block main %}
+<div class="wrap" {% if busy %}data-watch="{{ game.id }}"{% endif %}>
+  <p class="crumb"><a href="{{ url_for('films') }}">Your films</a></p>
+  <div class="page-head">
+    <h1>{{ game.analyzed_team_name }} <i>vs</i> {{ game.other_team_name }}</h1>
+    {% if ready %}{% if in_matchup %}<a class="btn big" href="{{ url_for('report', source='report') }}">Open the report</a>
+    {% else %}<form method="post" action="{{ url_for('matchup') }}"><input type="hidden" name="our_team" value="{{ game.analyzed_team_name }}"><input type="hidden" name="opponent" value="{{ game.other_team_name }}"><button class="btn big">Open the report</button></form>{% endif %}{% endif %}
+  </div>
+  {% if saved == 'yes' %}<p class="banner good" role="status">Saved.{% if ready %} The report was redone with your changes.{% endif %}</p>{% endif %}
+  {% if not state.film_found %}<p class="banner" role="alert">The film isn't at {{ game.file }} anymore. If you moved it, <a href="{{ url_for('edit_film', game_id=game.id) }}">point to it again</a>.</p>{% endif %}
+
+  <section class="run {{ st }}">
+    {% if busy %}
+      <h2 data-status>{{ state.label }}</h2>
+      <div class="bar wide" role="progressbar" aria-label="Film watched" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ (state.job.share * 100)|int }}"><i style="width:{{ state.job.share * 100 }}%"></i></div>
+      <p role="status" data-text>{{ state.job.text }}</p>
+      <p class="quiet">You can leave this page. Keep the computer awake and the black window open.</p>
+      <form method="post" action="{{ url_for('stop', game_id=game.id) }}"><button class="btn plain" {% if st == 'stopping' %}disabled{% endif %}>Stop</button></form>
+    {% else %}
+      {% if st == 'failed' %}<h2>It couldn't finish</h2><p class="problem" role="alert">{{ state.job.text }}</p>
+      {% elif st == 'done' %}<h2>The report is ready</h2>
+      {% elif st == 'quick' %}<h2>The first 5 minutes are done</h2><p>Check the picture below. If the right players have the right boxes, watch the rest. It carries on from here.</p>
+      {% elif st == 'paused' %}<h2>Stopped partway</h2><p>{{ state.watched }} moments are saved. Start again to carry on from there.</p>
+      {% else %}<h2>Ready to watch</h2><p>It looks at the film every few seconds, finds the players and the ball, and writes the report. A full game takes a while, so start it and do something else.</p>{% endif %}
+      {% if state.job and state.job.note %}<p class="banner good">{{ state.job.note }}</p>{% endif %}
+      {% if state.summary and ready %}{% set sm = state.summary %}
+      <dl class="facts">
+        <div><dt>Moments watched</dt><dd>{{ sm.frames }}</dd></div>
+        <div><dt>With play in full view</dt><dd>{{ sm.wide_frames }}</dd></div>
+        <div><dt>Ball found in</dt><dd>{{ (sm.ball_seen_share * 100)|round|int }}%</dd></div>
+        <div><dt>Turnovers seen</dt><dd>{{ sm.turnovers }}</dd></div>
+      </dl>{% endif %}
+      {% if state.film_found %}
+      <form method="post" action="{{ url_for('start', game_id=game.id) }}" class="start">
+        {% if st == 'done' %}<details class="more"><summary>Watch it again</summary>{% include "run_options.html" %}<button class="btn plain">Analyze again</button></details>
+        {% else %}{% include "run_options.html" %}<button class="btn big">{{ {'quick': 'Watch the rest', 'paused': 'Carry on', 'failed': 'Try again'}.get(st, 'Analyze') }}</button>{% endif %}
+      </form>{% endif %}
+    {% endif %}
+  </section>
+
+  {% if check and not busy %}
+  <section id="check" class="check-teams">
+    <h2>Are the teams right?</h2>
+    {% if state.summary and state.summary.kits_look_alike %}<p class="banner" role="alert">These two shirts look very alike on this film, so some players may be on the wrong team. Check the boxes closely.</p>{% endif %}
+    <img src="{{ url_for('check_picture', game_id=game.id, v=check) }}" alt="Stills from the film with a colored box around every player found">
+    <ul class="legend"><li><i class="k us"></i>{{ game.analyzed_team_name }}</li><li><i class="k them"></i>{{ game.other_team_name }}</li><li><i class="k ref"></i>Referees</li><li><i class="k ball"></i>Ball</li></ul>
+    <div class="row">
+      <form method="post" action="{{ url_for('swap', game_id=game.id) }}"><button class="btn plain">The teams are swapped</button></form>
+      <a href="{{ url_for('edit_film', game_id=game.id) }}">The colors are wrong</a>
+    </div>
+  </section>
+  {% endif %}
+
+  <section class="details">
+    <h2>About this film</h2>
+    <dl>
+      <div><dt>File</dt><dd>{{ game.file|basename }}</dd></div>
+      <div><dt>Shirts</dt><dd>{{ game.analyzed_team_name }} in {{ shirts[0] }}, {{ game.other_team_name }} in {{ shirts[1] }}</dd></div>
+      <div><dt>First half</dt><dd>{{ game.analyzed_team_name }} attacks the {{ game.attacking_direction }} goal</dd></div>
+      <div><dt>Kickoff</dt><dd>{{ game.kickoff_time or '0:00' }}{% if game.second_half_start %}, second half at {{ game.second_half_start }}{% endif %}</dd></div>
+      <div><dt>Goals typed in</dt><dd>{{ game.goal_times|default([], true)|length or 'None' }}</dd></div>
+    </dl>
+    {% if not busy %}<div class="row"><a class="btn plain" href="{{ url_for('edit_film', game_id=game.id) }}">Change details</a>
+    <form method="post" action="{{ url_for('delete', game_id=game.id) }}" data-confirm="Delete this film's report and details? The video file itself stays where it is."><button class="link danger">Delete</button></form></div>{% endif %}
+  </section>
+</div>
+{% endblock %}
