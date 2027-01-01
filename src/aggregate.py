@@ -177,6 +177,12 @@ def _add_frame(stats, e):
             stats["defend_side"][side_of(y)] += w
 
 
+# The free tracking logs these as places to look closer, not as facts. Checked on a full
+# game: about half of its turnovers and 1 in 6 of its presses were real (loose balls,
+# free kicks and throw-ins look the same), so they never reach the report.
+HINTS = ("turnover", "press")
+
+
 def _collect_events(game, log):
     """Every event with its time and place. Pass 2 replaces Pass 1 inside its windows."""
     windows = _pass2_windows(log)
@@ -188,6 +194,8 @@ def _collect_events(game, log):
         in_window = any(lo <= e["video_seconds"] <= hi for lo, hi in windows)
         for ev in e.get("events", []):
             ev = dict(ev)
+            if ev["type"] in HINTS and e.get("source_detail") == "tracking":
+                continue
             is_shot = ev["type"] in ("shot", "goal")
             # Shots inside a Pass 2 window are taken from Pass 2 only (more accurate).
             if is_shot and e["source"] == "pass1" and in_window:

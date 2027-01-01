@@ -557,23 +557,28 @@ def steady_shapes(entries):
 
 # ---------- 4. events across frames ----------
 
-def add_events(entries, max_gap=12):
-    """Add turnovers and presses, then drop the helper fields.
+SPELL_GAP = 10               # seconds between two looks that still count as one spell on the ball
+MOVED_M = 3.0                # a ball that moved less than this between looks is a dead ball
+EDGE = 3                     # and so is one this close (0-100) to a touchline or goal line
 
-    Turnover: possession goes from one team to the other and the new team
-    still has it in the next frame with a known owner (filters out a ball
-    that just bounced off someone). Logged on the frame where it changed,
-    with `team` = the team that LOST the ball.
+
+def add_events(entries):
+    """Add turnovers and presses, then drop the helper fields. Both are hints about where
+    to look closer: checked on film, too few were real, so the report leaves them out
+    (aggregate.HINTS).
+
+    Turnover: one team clearly had the ball in two looks in a row, then the other team
+    did in two looks in a row, with the ball moving in between. A single look isn't
+    enough: loose balls, throw-ins and free kicks look the same. Logged on the first look
+    where it changed, with `team` = the team that LOST the ball.
     """
     known = [e for e in entries if e["possession"] in ("analyzed_team", "other_team")]
-    for prev, cur, nxt in zip(known, known[1:], known[2:] + [None]):
-        if cur["possession"] == prev["possession"]:
-            continue
-        if cur["_seconds"] - prev["_seconds"] > max_gap:
-            continue
-        if nxt is not None and nxt["possession"] != cur["possession"]:
-            continue
-        cur["events"].append({"type": "turnover", "team": prev["possession"]})
+    for a, b, cur, nxt in zip(known, known[1:], known[2:], known[3:]):
+        if a["possession"] == b["possession"] != cur["possession"] == nxt["possession"] \
+                and all(y["_seconds"] - x["_seconds"] <= SPELL_GAP
+                        for x, y in ((a, b), (b, cur), (cur, nxt))) \
+                and _in_play(b, cur) and _in_play(cur, nxt):
+            cur["events"].append({"type": "turnover", "team": b["possession"]})
     for e in entries:
         press = _press_team(e)
         if press:
@@ -581,6 +586,14 @@ def add_events(entries, max_gap=12):
         for key in ("_players", "_ball_found", "_seconds", "_attacks"):
             e.pop(key, None)
     return entries
+
+
+def _in_play(a, b):
+    """Did the ball move between two looks, away from the lines?"""
+    (ax, ay), (bx, by) = a["ball_xy_screen"], b["ball_xy_screen"]
+    inside = all(EDGE < v < 100 - EDGE for v in (ax, ay, bx, by))
+    return inside and np.hypot((ax - bx) * pitch.PITCH_LENGTH_M / 100,
+                               (ay - by) * pitch.PITCH_WIDTH_M / 100) >= MOVED_M
 
 
 def _press_team(e):

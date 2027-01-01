@@ -24,7 +24,7 @@ from urllib.parse import urlsplit
 from flask import (Flask, abort, jsonify, redirect, render_template, request,
                    send_file, url_for)
 
-from src import (auto_analysis, config, coach_pdf, drive_link, file_picker, games_store,
+from src import (auto_analysis, config, coach_pdf, drive_link, extract, file_picker, games_store,
                  jobs as jobs_module, local_videos, moments, sample_data, video_check)
 from src.aggregate import has_report, same_team, team_profile
 from src.analyzer import load_log, log_path
@@ -356,7 +356,7 @@ def _pages(app):
 
 
 def _run_options(form):
-    mode = "regular" if form.get("mode") == "regular" else "fast"
+    mode = form.get("mode") if form.get("mode") in extract.MODES else "close"
     minutes = 5 if form.get("quick") else None
     key = api_key() if form.get("claude") and not minutes else None
     return {"mode": mode, "minutes": minutes, "claude_key": key}

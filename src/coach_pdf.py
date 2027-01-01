@@ -316,6 +316,7 @@ def plan_page(pdf, us, them):
     for n in plan["set_pieces"]:
         pg.text(n, size=10.5, gap=0.04)
     pg.y += 0.2
+    _room(pg, 1.5)
     pg.text("First 15 minutes", size=14, weight="wide", gap=0.04)
     pg.text("Tick these off from the bench. If one is wrong, change the plan.", size=10,
             color=INK_2, gap=0.1)

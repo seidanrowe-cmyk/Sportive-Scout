@@ -34,8 +34,8 @@ Coaches have no Claude Code or VS Code, so the app analyzes games itself
 - Goals are found from restarts (`moments.find_goals`): both teams in their own halves =
   kickoff, and the end the game was at just before = who scored. Saved as `likely_goal`
   events, shown as likely until the coach says yes or no on the Mark moments page. On the
-  U-High film: 5 of 6, all the right team, no false ones; it misses a goal in the last
-  seconds. A typed final score tells the coach how many are missing.
+  U-High film, every 2 s: all 6, the right team, within 10 s, no false ones (every 8 s: 5
+  of 6; every 4 s: some false ones). Tuned on that film only. A typed final score tells the coach how many are missing.
 - Camera: where it stands is learned once per film (`camera.learn`, about a minute),
   then each picture gets a view (pan, tilt, zoom, roll). Saved in
   frames/GAME_ID/tracking/camera.json. A picture that can't be lined up is skipped,
@@ -52,8 +52,10 @@ Coaches have no Claude Code or VS Code, so the app analyzes games itself
   team, red = other, yellow = referees, GK tag, white circle = ball.
 - Formations: `tracking.steady_shapes` finds each team's 10 jobs over the whole film and
   compares their average spots with `FORMATIONS`; nothing close = no shape (never guess).
-  A press needs 3 players within 10 m of the ball and one within 4 m. Possession findings
-  must beat luck (`insights.possession_lead`).
+  Tracked presses and turnovers are hints for the close look only (`aggregate.HINTS`):
+  on film 1 in 6 presses and about half the turnovers were real, so they never reach the
+  report. Possession findings
+  must beat luck (`insights.possession_lead`) and need the ball clearly seen in 40% of moments.
 - **Optional:** with an Anthropic API key (Settings page, saved in git-ignored
   local_settings.yaml, or env/secrets `ANTHROPIC_API_KEY`), `src/claude_api.py`
   `ApiAnalyzer` sends Pass 2 key-moment grids to Claude (claude-opus-5-5) and the

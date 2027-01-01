@@ -41,10 +41,10 @@ site. One film of two teams gives both of them a report.
 - **Where on the pitch:** the app learns where the camera stands, then lays a drawing of
   a soccer pitch over the painted lines in every picture. Pictures it can't line up are
   skipped. Films without readable lines use a rougher way (how much the pitch leans).
-- **Events:** turnovers (the ball changes team and stays there) and presses (3+ players
-  near the ball in the other team's half).
+- **Lost balls and presses:** it makes a note of likely ones to look at closer, but on film
+  too few were real, so they stay out of the report unless you or Claude saw them.
 - **Can't see:** shots, crosses, set pieces, shirt numbers. Goals are found from
-  the kickoff that follows each one (5 of 6 on the high school film below, none wrong) and wait for your yes
+  the kickoff that follows each one (all 6 on the high school film below, none wrong) and wait for your yes
   or no. The rest comes from what you mark on film, or the optional Claude close look.
 
 How accurate, checked on one full high school game (U-High vs George Washington, an
@@ -55,7 +55,7 @@ automatic camera in 1080p) and two 30-second pro clips:
 - **Formation:** each team's 10 average spots, compared with the formations teams play. If
   none is close, the report says so instead of picking one.
 - **The ball:** found in about 1 in 4 moments on this film (more on close-up film), and
-  clearly with one team in about 1 in 6. Possession, presses and lost balls come from those
+  clearly with one team in about 1 in 6. Possession comes from those
   moments only. The "All the time" heat map fills the gaps with where the camera points,
   usually within about 10 m of the ball.
 - Other cameras, fields and kits are less tested, so look at the check picture first.
@@ -83,11 +83,13 @@ for free: on GitHub, **Settings → Pages → Build and deployment → Deploy fr
 pick `main` and `/docs`, then **Save**. It appears at
 `https://seidanrowe-cmyk.github.io/Sportive-Scout/` a minute later.
 
-## Two versions: Fast and Regular
-Both versions watch the **whole game**:
-- **Fast:** a frame every 8 seconds. About 20 minutes for a full game.
-- **Regular:** a frame every 4 seconds. Catches more turnovers and presses; takes
-  about twice as long.
+## How closely it looks
+Every version watches the **whole game**:
+- **Close (the default):** every 2 seconds. Over an hour for a full game on a 4-core computer.
+  On the test game it found all 6 goals by itself and nothing that wasn't a goal.
+- **Fast:** every 8 seconds, about 20 minutes. Found 5 of the 6. Looking closer later keeps
+  what was already watched.
+- **Regular:** every 4 seconds, for the command line (`--mode regular`).
 
 ### What gets a closer look (pass 2)
 After the first pass, some moments get a slower, closer look. The coach decides most

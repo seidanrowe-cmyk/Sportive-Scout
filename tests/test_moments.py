@@ -131,3 +131,13 @@ def test_the_headline_says_how_the_score_moved(tmp_path, monkeypatch):
     [s] = story.games(*profile_of(g, tmp_path, monkeypatch))
     assert s["headline"] == "A led 1\u20130 at halftime. B scored 1 after the break."
     assert dict(s["numbers"])["Goals"] == [(1, 0), (0, 1), (1, 1)]
+
+
+def test_tracked_presses_and_turnovers_stay_out_of_the_report(tmp_path, monkeypatch):
+    log = [dict(film()[3], source="pass1", source_detail=d, possession="contested", covers_s=8,
+                confidence=.6, ball_zone=[3, 2], game_minute=1,
+                events=[{"type": "press", "team": US}, {"type": "turnover", "team": US}])
+           for d in ("tracking", "claude")]
+    for keep, n in ((log[:1], 0), (log[1:], 2)):
+        monkeypatch.setattr(aggregate, "load_log", lambda *_: copy.deepcopy(keep))
+        assert len(aggregate.game_stats(game(), tmp_path)["events"]) == n

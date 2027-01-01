@@ -265,15 +265,16 @@ def _entry(t, possession, ball=(50, 50), players=()):
             "_players": list(players), "_attacks": "right"}
 
 
-def test_turnover_needs_the_new_team_to_keep_the_ball():
-    entries = [_entry(0, "analyzed_team"), _entry(4, "other_team"), _entry(8, "other_team"),
-               _entry(12, "analyzed_team"), _entry(16, "other_team")]
-    tracking.add_events(entries)
-    turnovers = [(e["timestamp"], ev["team"]) for e in entries for ev in e["events"]]
-    # 00:04 counts (other team kept it at 00:08); 00:12 does not (lost again at 00:16);
-    # 00:16 counts (last frame, nothing contradicts it).
-    assert turnovers == [("00:04", "analyzed_team"), ("00:16", "analyzed_team")]
-    assert "_players" not in entries[0]
+def test_turnover_needs_both_teams_to_really_have_the_ball():
+    def run(owners, step=6):
+        entries = [_entry(4 * i, {"a": "analyzed_team", "o": "other_team"}[who], (30 + step * i, 50))
+                   for i, who in enumerate(owners)]
+        tracking.add_events(entries)
+        assert "_players" not in entries[0]
+        return [(e["timestamp"], ev["team"]) for e in entries for ev in e["events"]]
+    assert run("aaoo") == [("00:08", "analyzed_team")]
+    assert run("aaoa") == [] and run("aoo") == []       # one look isn't having the ball
+    assert run("aaoo", step=0) == []                    # a dead ball
 
 
 def test_press_is_three_defenders_near_the_ball_in_their_attacking_half():

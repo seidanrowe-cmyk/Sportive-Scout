@@ -65,6 +65,13 @@ def test_a_plain_profile_has_no_findings():
 
 # ---------- strengths ----------
 
+def test_possession_says_nothing_when_the_ball_was_mostly_unseen():
+    seen = Counter(analyzed_team=200, other_team=100, contested=100)
+    assert has(insights.strengths(profile(possession=seen)), "Controls possession")
+    unseen = Counter(analyzed_team=200, other_team=100, contested=1500)
+    assert not has(insights.strengths(profile(possession=unseen)), "Controls possession")
+
+
 def test_possession_strength_from_55_percent():
     assert has(insights.strengths(profile(possession=Counter(analyzed_team=55, other_team=45))),
                "Controls possession")

@@ -125,11 +125,11 @@ def prepare(game, path, mode, duration, detector, progress):
     """Get to know the film, once: how big to read it and how to cut it up so the
     players are found. Looks at a few moments spread over the game first, so a
     film that won't work is reported in a minute instead of after the whole game.
-    Returns the picture width to read at. Same film and speed as last time:
-    everything already watched is kept (a quick check counts toward the full run)."""
+    Returns the picture width to read at. Same film as last time:
+    everything already watched is kept (a quick look counts toward a closer one)."""
     folder = tracking_dir(game["id"])
     folder.mkdir(parents=True, exist_ok=True)
-    wanted = {"mode": mode, "film": film_fingerprint(path), "measure_version": MEASURE_VERSION}
+    wanted = {"film": film_fingerprint(path), "measure_version": MEASURE_VERSION}
     saved = _saved_settings(game["id"])
     if {k: saved.get(k) for k in wanted} == wanted and saved.get("tile"):
         detector.tile = saved["tile"]

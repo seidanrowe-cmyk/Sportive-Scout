@@ -37,12 +37,24 @@ def share_evidence(count):
     return STRONG if count >= STRONG_MOMENTS else POSSIBLE
 
 
+CLEAR_SHARE = 0.4            # of the moments in play (GUESS)
+
+
 def possession_lead(p):
     """How sure it is that one team had the ball more: how far the share is from 50-50,
     in units of its own luck (the standard error). 2 = hardly luck, 1 = a hint."""
     ours, theirs = p["possession"]["analyzed_team"], p["possession"]["other_team"]
     n = ours + theirs
-    return abs(ours / n - 0.5) / (0.5 / n ** 0.5) if n >= MIN_MOMENTS else 0
+    if n < MIN_MOMENTS or not possession_clear(p):
+        return 0
+    return abs(ours / n - 0.5) / (0.5 / n ** 0.5)
+
+
+def possession_clear(p):
+    """Was it clear who had the ball often enough to speak for the whole game? On one film
+    with 16% clear, looking at other moments moved the share from 44% to 50%."""
+    ours, theirs = p["possession"]["analyzed_team"], p["possession"]["other_team"]
+    return ours + theirs >= CLEAR_SHARE * (ours + theirs + p["possession"]["contested"])
 
 
 def few_shots_known(p):
@@ -263,7 +275,8 @@ def weaknesses(p):
     if marked_side and marked_side[0] != "center":
         attacker_side, n, of = marked_side
         side = OPPOSITE[attacker_side]
-        items = [s for s in p["shots_against"] if s.get("side") == attacker_side]
+        items = [s for s in p["shots_against"] if s.get("side") == attacker_side
+                 and s.get("build_up") != "set_piece"]
         scored = sum(s.get("outcome") == "goal" for s in items)
         out.append(finding(
             "weakness", f"Most chances against them come down their {side} ({n} of {of})",
@@ -406,7 +419,9 @@ def game_plan(us, them):
     plan = {
         "exploit": [_match(w, our_s) for w in their_w],     # their weakness + our strength
         "counter": [_match(s, our_w) for s in their_s],     # their strength + our weakness
-        "fix": [w for w in our_w if any(set(w["tags"]) & set(s["tags"]) for s in their_s)],
+        # what they are good at using first, then anything of ours seen again and again
+        "fix": sorted([w for w in our_w if _hits(w, their_s) or w["evidence"] == STRONG],
+                      key=lambda w: not _hits(w, their_s)),
         "set_pieces": _set_piece_notes(us, them),
         "first_15": _first_15(them, their_s, their_w),
         "context": context_notes(them),
@@ -414,6 +429,10 @@ def game_plan(us, them):
     plan["exploit"].sort(key=lambda m: -len(m["matches"]))
     plan["counter"].sort(key=lambda m: -len(m["matches"]))
     return plan
+
+
+def _hits(item, candidates):
+    return any(set(item["tags"]) & set(c["tags"]) for c in candidates)
 
 
 def _match(item, candidates):

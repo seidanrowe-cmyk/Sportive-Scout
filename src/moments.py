@@ -117,8 +117,9 @@ NEAR_START = 90              # seconds after a half starts that still belong to 
 SAME_KICKOFF = 75            # seconds: lineups closer than this are one kickoff
 LOOK_BACK = 130              # a goal is at most this long before the restart
 AFTER_GOAL = 6               # players celebrate there first: the goal was about this much earlier (GUESS)
-FAR_ENOUGH = 6               # the play has to have been this far (0-100) toward one goal
-PEAK_SHARE = 0.72            # "still at that end" = this share of the farthest it got
+FAR_ENOUGH = 12              # the play has to have been this far (0-100) toward one goal
+LAST_ATTACK = 90             # seconds: how long the last stay at that end is looked at
+PEAK_SHARE = 0.66            # "still at that end" = this share of the farthest it got
 
 
 def _lined_up(entry):
@@ -144,19 +145,21 @@ def find_goals(game, entries):
         else:
             kickoffs.append([t])
     found = []
+    # A real kickoff lasts a while. One odd moment of a film watched closely isn't one.
+    gaps = np.diff([e["video_seconds"] for e in entries])
+    needed = 2 if len(gaps) and np.median(gaps) <= 2.5 else 1
     for group in kickoffs:
+        if len(group) < needed:
+            continue
         before = [(e["video_seconds"], e["ball_xy"][0] - 50) for e in entries
                   if group[0] - LOOK_BACK <= e["video_seconds"] < group[0] and e.get("ball_xy")]
-        if not before:
+        ends = [(t, x) for t, x in before if abs(x) >= FAR_ENOUGH]
+        if not ends:
             continue
-        lean = float(np.mean([x for t, x in before if t >= group[0] - 80] or [x for _, x in before]))
-        if abs(lean) < FAR_ENOUGH / 2:
-            continue
-        side = 1 if lean > 0 else -1
-        peak = max(side * x for _, x in before)
-        if peak < FAR_ENOUGH:
-            continue
-        last = max(t for t, x in before if side * x >= PEAK_SHARE * peak)
+        side = 1 if ends[-1][1] > 0 else -1              # the end everybody walked back from
+        stay = [(t, side * x) for t, x in before if t >= ends[-1][0] - LAST_ATTACK]
+        peak = max(x for _, x in stay)
+        last = max(t for t, x in stay if x >= PEAK_SHARE * peak)
         found.append({"team": TEAMS[0] if side > 0 else TEAMS[1],
                       "seconds": last - AFTER_GOAL, "kickoff": group[0]})
     return found

@@ -1,11 +1,11 @@
 """What each report page shows: the findings in coach words plus their pitch diagrams."""
 from src import coach_summary, story
-from src.insights import context_notes, enough, game_plan, strengths, weaknesses
+from src.insights import context_notes, enough, game_plan, possession_clear, strengths, weaknesses
 from src.visualize import share
 from src.web import pitch_svg as pitch
 
 
-MIN_LOST = 4          # fewer lost balls than this (free analysis) says more about the film than the team
+MIN_LOST = 4          # fewer lost balls than this says more about the film than the team
 
 
 def enough_film(us, them):
@@ -25,9 +25,11 @@ def summary(us, them):
 def _team(p, who):
     poss = p["possession_pct"]
     clear = p["possession"]["analyzed_team"] + p["possession"]["other_team"]
-    lost = p["turnovers"] if p["shots_counted"] or len(p["turnovers"]) >= MIN_LOST else []
+    lost = p["turnovers"] if len(p["turnovers"]) >= MIN_LOST else []
     numbers = [("With the ball", f"{poss:.0f}%" if poss is not None else None,
-                f"of the {clear} moments someone clearly had it"),
+                f"of the {clear} moments someone clearly had it"
+                + ("" if possession_clear(p) else ". A rough guide: most of the time the ball "
+                   "was too small to tell")),
                ("Lost the ball", len(lost) or None, "times we saw it change hands"),
                ("Pressed high", sum(e["type"] == "press" for e in p["events_for"]) or None,
                 "times, 3 or more players on the ball"),
@@ -47,7 +49,7 @@ def _team(p, who):
         "heat_in": pitch.heat(p["heat_in"], "Where the ball is when they have it", who),
         "heat_out": pitch.heat(p["heat_out"], "Where the ball is when the other team has it", who),
         "turnovers": pitch.dots(lost, "Where they lose the ball", "turnovers", who) if lost else None,
-        "sides": sides if enough(p["attack_side"]) else None,
+        "sides": sides if enough(p["attack_side"]) and possession_clear(p) else None,
         "shots_for": shots_for, "shots_against": shots_against,
         "shots_counted": p["shots_counted"] or p["close_looks"],
         "goals": sorted([dict(g, ours=True) for g in p["goals_for"]]

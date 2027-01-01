@@ -59,6 +59,8 @@ MODES = {
         "fast_sources": True,
     },
 }
+# The website's default: looks often enough to see every kickoff, which is how goals are found.
+MODES["close"] = dict(MODES["fast"], pass1_interval=2)
 DEFAULT_MODE = "regular"
 MODE_ALIASES = {"standard": "regular"}   # older manifests used "standard"
 MERGE_GAP = 20          # key moments closer than this share one window
