@@ -37,6 +37,7 @@ import subprocess
 import numpy as np
 
 from src import config, ffmpeg_tools
+from src.moments import open_goals
 
 # Which logged Pass 1 events count for each focus area a coach can pick.
 FOCUS_EVENTS = {
@@ -224,10 +225,12 @@ def all_moments(game, fast, video=None, notes=None):
     notes = notes if notes is not None else []
     moments = [{"seconds": g["seconds"], "why": "goal"}
                for g in game["goal_times"] if g.get("seconds") is not None]
+    moments += [{"seconds": config.parse_time(e["at"]), "why": "goal"}
+                for e in open_goals(game, _logged_events(game))]
     moments += [{"seconds": s, "why": "coach"} for s in game.get("must_see_s", [])]
 
     log_file = config.LOGS_DIR / f"{game['id']}.json"
-    log = json.loads(log_file.read_text()) if log_file.exists() else []
+    log = json.loads(log_file.read_text(encoding="utf-8")) if log_file.exists() else []
     moments += [{"seconds": m["seconds"], "why": m["event"]} for m in logged_moments(game, log)]
 
     if fast and game.get("use_sound", True):
@@ -241,12 +244,18 @@ def all_moments(game, fast, video=None, notes=None):
     return sorted(moments, key=lambda m: m["seconds"])
 
 
+def _logged_events(game):
+    path = config.LOGS_DIR / f"{game['id']}.json"
+    log = json.loads(path.read_text(encoding="utf-8")) if path.exists() else []
+    return [e for entry in log for e in entry.get("events", [])]
+
+
 def _replays_for(game):
     """Replay moments from this game's Pass 1 manifest (none if not extracted)."""
     path = config.FRAMES_DIR / game["id"] / "pass1" / "manifest.json"
     if not path.exists():
         return []
-    manifest = json.loads(path.read_text())
+    manifest = json.loads(path.read_text(encoding="utf-8"))
     timeline = frame_timeline(manifest)
     if not timeline:
         return []

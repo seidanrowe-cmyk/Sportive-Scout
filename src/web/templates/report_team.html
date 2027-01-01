@@ -1,0 +1,35 @@
+{% extends "report_base.html" %}
+{% macro findings(items, empty, ask) %}
+{% for f in items %}<article class="finding"><h3>{{ f.title }}</h3>{{ strength(f.evidence) }}<p>{{ f.detail }}</p>{% if f.action %}<p class="do"><b>{{ ask }}</b> {% if who == 'them' %}{{ f.action }}{% else %}“{{ f.action }}”{% endif %}</p>{% endif %}{{ moments(f.moments) }}</article>
+{% else %}<p class="quiet">{{ empty }}</p>{% endfor %}
+{% endmacro %}
+{% block report %}
+<h1>{{ p.team }}</h1>
+{% if not p.frames_wide %}<p class="lede">No film of {{ p.team }} has been watched yet. <a href="{{ url_for('films') }}">Go to your films</a></p>{% else %}
+<p class="lede">From {{ minutes }} minute{{ '' if minutes == 1 else 's' }} of {{ p.games|length }} film{{ '' if p.games|length == 1 else 's' }}.</p>
+{% for n in notes %}<p class="quiet">{{ n[:1]|upper ~ n[1:] }}</p>{% endfor %}
+<dl class="numbers">{% for name, value, what in numbers %}<div><dt>{{ name }}</dt><dd>{{ value }}</dd><p>{{ what }}</p></div>{% endfor %}</dl>
+
+<section><h2>Their shape</h2><p class="quiet dir">Attacking left to right →</p>
+<div class="two"><div><h3>With the ball</h3>{{ formation_in }}</div><div><h3>Without the ball</h3>{{ formation_out }}</div></div></section>
+
+<section><h2>Where the ball is</h2><p class="quiet dir">Attacking left to right →</p>
+<div class="two"><div><h3>When they have it</h3>{{ heat_in }}</div><div><h3>When the other team has it</h3>{{ heat_out }}</div>
+<div><h3>All the time</h3>{{ heat_all }}</div>
+{% if turnovers %}<div><h3>Where they lose it</h3>{{ turnovers }}</div>{% endif %}</div>
+{% if sides %}<div class="sides"><h3>Which side they attack</h3>{% for side, v in sides %}<div><span>{{ side|capitalize }}</span><i style="--v:{{ v }}%"></i><b>{{ '%.0f'|format(v) }}%</b></div>{% endfor %}</div>{% endif %}
+</section>
+
+<section><h2>Shots and goals</h2>
+{% if shots_counted %}<div class="two"><div><h3>Shots taken</h3>{{ shots_for or 'None seen.' }}</div><div><h3>Shots conceded</h3>{{ shots_against or 'None seen.' }}</div></div>
+<p class="quiet">Star: goal. Filled dot: on target. Ring: off target or blocked.</p>
+{% else %}<p>Shots aren't counted by the free analysis. Mark them on film and they show up here.</p>{% endif %}
+{% if goals %}<ul class="goals">{% for g in goals %}<li><b>{{ g.timestamp or '' }}</b> {{ p.team if g.ours else 'The other team' }}{% if g.position and g.position != 'unknown' %}, {{ g.position }}{% endif %}{% if g.build_up and g.build_up != 'unknown' %}, {{ {'wide':'from wide','central':'through the middle','counter':'on the counter','set_piece':'from a set piece','long_ball':'from a long ball','press':'after winning it high','penalty':'from a penalty'}.get(g.build_up, g.build_up) }}{% endif %}</li>{% endfor %}</ul>{% endif %}
+</section>
+
+<div class="two lists">
+<section><h2>Strengths</h2>{{ findings(strengths, 'No strength stood out often enough to trust.', 'To stop it:' if who == 'them' else 'Opponents will try this:') }}</section>
+<section><h2>Weaknesses</h2>{{ findings(weaknesses, 'No weakness stood out often enough to trust.', 'To use it:' if who == 'them' else 'Opponents will try this:') }}</section>
+</div>
+{% endif %}
+{% endblock %}

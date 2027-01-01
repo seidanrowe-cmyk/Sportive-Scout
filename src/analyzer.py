@@ -80,7 +80,7 @@ class ManualClaudeCodeAnalyzer(Analyzer):
         self.input_path = input_path
 
     def analyze_batch(self, game, pass_no, batch):
-        with open(self.input_path) as f:
+        with open(self.input_path, encoding="utf-8") as f:
             return json.load(f)
 
 
@@ -217,7 +217,7 @@ def load_manifest(game_id, pass_no):
     if not path.exists():
         raise SystemExit(f"No frames yet. Run: python -m src.extract --game {game_id}"
                          + (" --pass 2" if pass_no == 2 else ""))
-    return json.loads(path.read_text())
+    return json.loads(path.read_text(encoding="utf-8"))
 
 
 def log_path(game_id, logs_dir=None):
@@ -232,12 +232,12 @@ def progress_path(game_id, logs_dir=None):
 
 def load_log(game_id, logs_dir=None):
     path = log_path(game_id, logs_dir)
-    return json.loads(path.read_text()) if path.exists() else []
+    return json.loads(path.read_text(encoding="utf-8")) if path.exists() else []
 
 
 def load_progress(game_id, logs_dir=None):
     path = progress_path(game_id, logs_dir)
-    return json.loads(path.read_text()) if path.exists() else {}
+    return json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
 
 
 def save_batch(game, pass_no, batch_no, analyzer):

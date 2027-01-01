@@ -16,6 +16,13 @@ RANK = {"strong pattern": 0, "possible pattern": 1, "seen once": 2}
 
 # Drills to fix one of OUR weaknesses, keyed by the finding's first tag.
 FIX_DRILLS = {
+    "fouls": {
+        "name": "Defend without fouling",
+        "setup": "30 x 20 m in front of the box, attackers 1-against-1 with a second defender behind.",
+        "how": "Attackers dribble at the box. A foul counts as a goal. Defenders score by "
+               "steering them wide or winning it on their feet.",
+        "point": "Slow them down, stay on your feet and wait for the cover.",
+        "minutes": 12},
     "press": {
         "name": "Play out under pressure",
         "setup": "Half field. Keeper + 4 defenders + 2 midfielders against 4 pressers.",
@@ -71,6 +78,12 @@ FIX_DRILLS = {
 
 # Drills to USE one of THEIR weaknesses, keyed the same way.
 USE_DRILLS = {
+    "fouls": {
+        "name": "Free kicks into the box",
+        "setup": "Free kicks from 25 to 35 m, both sides and the middle, full box.",
+        "how": "Run at defenders near the box, win the kick, then play it: 5 from each spot.",
+        "point": "Run at them near the box, and have the kick ready.",
+        "minutes": 15},
     "press": {
         "name": "Press triggers",
         "setup": "Half field, 6 pressers against a keeper + 4 defenders building out.",
@@ -135,7 +148,8 @@ def _takeaway(kind, f, team):
         action = drill["point"] if drill else "Work on this in training this week."
     return {"kind": kind, "label": KIND_LABEL[kind], "team": team,
             "title": f["title"], "action": action, "evidence": f["evidence"],
-            "count": f["count"], "timestamps": f["timestamps"][:3]}
+            "count": f["count"], "timestamps": f["timestamps"][:3],
+            "moments": f.get("moments", [])[:3], "tags": f["tags"]}
 
 
 def build(us, them):

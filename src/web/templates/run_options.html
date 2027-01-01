@@ -1,0 +1,9 @@
+<details class="more options">
+  <summary>Analysis options</summary>
+  <label class="check"><input type="checkbox" name="quick"><span>Only watch the first 5 minutes, to check the colors and sides are right</span></label>
+  <fieldset><legend>How closely should it look?</legend>
+    <label class="check"><input type="radio" name="mode" value="close" checked><span>Every 2 seconds. The best report, and it finds goals best. Over an hour for a full game</span></label>
+    <label class="check"><input type="radio" name="mode" value="fast"><span>Every 8 seconds. About 20 minutes for a full game, and you can look closer later</span></label>
+  </fieldset>
+</details>
+{% if key %}<label class="check"><input type="checkbox" name="claude" checked><span>Have Claude look closely at the key moments (at most ${{ '%.2f'|format(claude_cost) }}, charged to your key)</span></label>{% endif %}

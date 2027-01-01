@@ -1,0 +1,31 @@
+/* The opening: you start on the touchline and rise until the pitch is a tactics board.
+   scrollcraft.js gives --sc-p (0 to 1) for the scroll through the scene; everything
+   below is worked out from it. */
+.rise{--p:var(--sc-p,0);--lift:clamp(0,(var(--p) - .06)/.46,1);--tilt:calc(74deg*(1 - var(--lift)));--dot:clamp(0,(var(--lift) - .62)/.3,1);--heat:clamp(0,(var(--p) - .7)/.14,1)}
+.stage{position:sticky;top:0;height:100vh;height:100dvh;overflow:hidden;background:linear-gradient(#CFE3EA 0,#EAF2EC 46%,var(--canvas) 100%)}
+.hero-copy{position:absolute;z-index:3;left:var(--sp);right:var(--sp);top:clamp(5.5rem,13vh,9rem);max-width:60rem;opacity:calc(1 - var(--lift)*5);visibility:visible;transform:translateY(calc(var(--lift)*-9vh))}
+.hero-copy h1{font-size:clamp(2.6rem,7.4vw,6.2rem);font-stretch:118%;font-weight:800;line-height:.96;letter-spacing:-.035em;max-width:11ch}
+.hero-copy p{font-size:clamp(1.05rem,1.7vw,1.3rem);max-width:34rem;margin-top:1.1rem}.hero-copy .see{font-size:1.05rem;color:var(--ink);min-height:44px;display:inline-flex;align-items:center}
+.scene{position:absolute;inset:0;perspective:1100px;perspective-origin:50% 22%}
+.field{--w:min(112vw,calc((100dvh - 12rem)*1.5),76rem);position:absolute;left:50%;width:var(--w);aspect-ratio:113/76;top:calc(50% + 1.5rem);transform-style:preserve-3d;
+ transform:translate(-50%,-50%) translateY(calc((1 - var(--lift))*31vh)) translateZ(calc((1 - var(--lift))*230px)) rotateX(var(--tilt))}
+.ground{position:absolute;inset:0;width:100%;height:100%;border-radius:6px}.heatmap{opacity:var(--heat)}
+.p{position:absolute;left:calc(3.540%*1 + var(--x)*.9292%);top:calc(5.260% + var(--y)*.8947%);width:0;height:0;transform-style:preserve-3d}
+.p i{position:absolute;width:2.1rem;height:2.1rem;margin:-1.05rem;border-radius:50%;background:#fff;border:1.5px solid var(--ink);opacity:var(--dot)}
+.p svg{position:absolute;bottom:0;left:-1.25rem;width:2.5rem;max-width:none;transform-origin:50% 100%;transform:rotateX(calc(-1*var(--tilt)));opacity:calc(1 - var(--dot))}
+.p svg circle{fill:#8C5F45}.p:nth-child(3n) svg circle{fill:#E2B896}.p:nth-child(4n) svg circle{fill:#5B3A29}.p .shirt{fill:#fff;stroke:#12211B;stroke-opacity:.25;stroke-width:.5}.p .legs{fill:#22332B}
+.p b{position:absolute;width:3rem;left:-1.5rem;top:-.7rem;text-align:center;font:700 .78rem/1.4rem "Instrument Sans",sans-serif;opacity:var(--dot)}
+.p.them i,.p.them .shirt{background:var(--them);fill:var(--them)}
+.line{position:absolute;z-index:4;left:var(--sp);right:var(--sp);top:clamp(4.5rem,9vh,6rem);margin:0;max-width:none;text-align:center;font:750 clamp(1.25rem,3vw,2.3rem)/1.1 var(--wide);font-stretch:112%;letter-spacing:-.02em}
+.l1{opacity:calc(clamp(0,(var(--p) - .19)/.04,1)*clamp(0,(.38 - var(--p))/.05,1))}
+.l2{opacity:calc(clamp(0,(var(--p) - .42)/.05,1)*clamp(0,(.66 - var(--p))/.05,1))}
+.l3{opacity:clamp(0,(var(--p) - .7)/.05,1)}
+.home .top{background:var(--canvas)}
+.out{padding-top:clamp(4rem,10vw,8rem)}.out h2,.board h2,.honest h2,.ending h2{font-size:clamp(1.9rem,4.6vw,3.4rem);max-width:18ch;font-stretch:115%}
+.out .takeaways h3{font-size:clamp(1.35rem,2.6vw,1.9rem);line-height:1.1;margin:.35rem 0 .5rem}
+.board{background:var(--green2);color:#fff;margin-top:3rem}.board .spread{display:grid;grid-template-columns:1.75fr 1fr;grid-template-rows:auto auto;gap:2rem 2.5rem;margin:2.5rem 0}.board .lead{grid-row:span 2}.board .lead p{font-size:1.2rem;margin-top:1.75rem;max-width:36rem}.board h3{margin-bottom:.7rem;font-weight:600}.board figcaption,.board figcaption b{color:#DCE8E0}
+.honest{padding-top:clamp(4rem,9vw,7rem)}.honest .two{margin-top:1.75rem;gap:1rem 4rem}.honest p{font-size:1.125rem}
+.ending{padding:clamp(3rem,8vw,6rem) 0 clamp(5rem,11vw,9rem)}.ending h2{max-width:14ch}
+@media(max-width:46rem){.board .spread{grid-template-columns:1fr}.hero-copy{top:5.5rem}.field{--w:min(150vw,calc((100dvh - 12rem)*.95));transform:translate(-50%,-50%) translateY(calc((1 - var(--lift))*30vh)) translateZ(calc((1 - var(--lift))*120px)) rotateX(var(--tilt)) rotateZ(calc(var(--lift)*90deg))}
+ .p b{transform:rotate(calc(var(--lift)*-90deg))}.p i{width:1.7rem;height:1.7rem;margin:-.85rem}.p svg{width:1.7rem;left:-.85rem;transform:rotateZ(calc(var(--lift)*-90deg)) rotateX(calc(-1*var(--tilt)))}.p b{font-size:.68rem}}
+@media(prefers-reduced-motion:reduce){.rise{height:auto!important}.stage{position:static;height:auto;padding:3rem 0}.rise{--lift:1;--heat:.8}.hero-copy{position:static;opacity:1;transform:none;margin:0 var(--sp) 2rem}.scene{position:relative;inset:auto;height:auto;perspective:none}.field{position:relative;transform:none;left:0;top:0;margin:auto;width:min(92vw,60rem)}.p b{transform:none}.line{display:none}}

@@ -11,7 +11,7 @@ from collections import Counter
 
 import numpy as np
 
-from src import config
+from src import config, moments
 from src.analyzer import load_log
 
 PASS1_INTERVAL = 4          # seconds between Pass 1 frames (see extract.py)
@@ -89,15 +89,23 @@ def average_positions(spots, min_frames=MIN_POSITION_FRAMES):
 
 # ---------- one game ----------
 
-def game_stats(game, logs_dir=config.LOGS_DIR):
-    """All stats for one game, from the analyzed team's point of view."""
+def game_stats(game, logs_dir=config.LOGS_DIR, mirrored=False):
+    """All stats for one game, from the analyzed team's point of view.
+    `mirrored`: `game` came from mirror_game, so turn its log around too."""
     log = load_log(game["id"], logs_dir)
+    if mirrored:
+        log = [mirror_entry(e) for e in log]
     scan = [e for e in log if e["source"] == "pass1" and e["half"] in (1, 2)]
     wide = [e for e in scan if e["view"] == "wide"]
     stats = {
         "game_id": game["id"],
         "frames_logged": len(scan),
         "frames_wide": len(wide),
+        # The free tracking can't see shots. Counting them (and saying there were
+        # few) only makes sense when something that can see them watched it all.
+        "shots_counted": bool(scan) and (bool(game.get("all_shots_marked"))
+                                         or all(e.get("source_detail") != "tracking" for e in scan)),
+        "close_looks": len(_pass2_windows(log)),
         "minutes_covered": sum(covers(e) for e in scan) / 60,
         "avg_confidence": float(np.mean([e["confidence"] for e in wide])) if wide else 0.0,
         "possession": Counter(),
@@ -119,7 +127,12 @@ def game_stats(game, logs_dir=config.LOGS_DIR):
     }
     for e in wide:
         _add_frame(stats, e)
-    stats["events"] = _collect_events(game, log)
+    marked = moments.events(game)
+    stats["events"] = moments.merge(_collect_events(game, log), marked,
+                                    only_marked_shots=bool(game.get("all_shots_marked")))
+    stats["marked"] = len(marked)
+    stats["flow"] = [(e["half"], e["video_seconds"], e["ball_xy"][0], covers(e), e["possession"])
+                     for e in scan if e.get("ball_xy")]
     stats["shots"] = _shots_with_yaml_goals(game, stats["events"])
     return stats
 
@@ -164,6 +177,12 @@ def _add_frame(stats, e):
             stats["defend_side"][side_of(y)] += w
 
 
+# The free tracking logs these as places to look closer, not as facts. Checked on a full
+# game: about half of its turnovers and 1 in 6 of its presses were real (loose balls,
+# free kicks and throw-ins look the same), so they never reach the report.
+HINTS = ("turnover", "press")
+
+
 def _collect_events(game, log):
     """Every event with its time and place. Pass 2 replaces Pass 1 inside its windows."""
     windows = _pass2_windows(log)
@@ -175,6 +194,8 @@ def _collect_events(game, log):
         in_window = any(lo <= e["video_seconds"] <= hi for lo, hi in windows)
         for ev in e.get("events", []):
             ev = dict(ev)
+            if ev["type"] in HINTS and e.get("source_detail") == "tracking":
+                continue
             is_shot = ev["type"] in ("shot", "goal")
             # Shots inside a Pass 2 window are taken from Pass 2 only (more accurate).
             if is_shot and e["source"] == "pass1" and in_window:
@@ -214,6 +235,12 @@ def _shots_with_yaml_goals(game, events):
     games.yaml goals can say `team`, `position` and `how` so a goal is never lost.
     """
     shots = [e for e in events if e["type"] == "shot"]
+    for likely in moments.open_goals(game, events):
+        t = config.parse_time(likely["at"])
+        shots.append({"type": "shot", "team": likely["team"], "outcome": "goal", "likely": True,
+                      "position": "unknown", "build_up": "unknown", "game_id": game["id"],
+                      "timestamp": likely["at"], "video_seconds": t,
+                      "game_minute": config.game_minute(game, t), "zone": None, "xy": None})
     for goal in game["goal_times"]:
         team = goal.get("team", "analyzed_team")
         t = goal.get("seconds")
@@ -232,21 +259,89 @@ def _shots_with_yaml_goals(game, events):
             "game_minute": config.game_minute(game, t) if t is not None else None,
             "zone": None, "xy": None, "from_yaml": True,
         })
-    return shots
+    return sorted(shots, key=lambda s: s["video_seconds"] or 0)
 
 
 # ---------- whole-team profile ----------
 
+OTHER = {"analyzed_team": "other_team", "other_team": "analyzed_team"}
+FLIP_STRENGTH = {"weaker": "stronger", "stronger": "weaker"}
+
+
+def same_team(a, b):
+    """Team names match however they were typed ("U-High" = " u-high ")."""
+    return bool(a) and bool(b) and a.strip().lower() == b.strip().lower()
+
+
+def mirror_game(game):
+    """The same game described from the other team's side."""
+    out = dict(game, analyzed_team_name=game.get("other_team_name"),
+               other_team_name=game.get("analyzed_team_name"))
+    out["goal_times"] = [dict(g, team=OTHER.get(g.get("team", "analyzed_team")))
+                         for g in game["goal_times"]]
+    out["opponent_strength"] = FLIP_STRENGTH.get(game.get("opponent_strength"),
+                                                 game.get("opponent_strength"))
+    out["moments"] = [dict(m, team=OTHER.get(m.get("team"), m.get("team")))
+                      for m in game.get("moments") or [] if isinstance(m, dict)]
+    score = str(game.get("final_score") or "").split("-")
+    if len(score) == 2:
+        out["final_score"] = f"{score[1].strip()}-{score[0].strip()}"
+    return out
+
+
+def mirror_entry(e):
+    """One log entry from the other team's side: teams swap, the pitch turns around.
+    (Player positions are already stored from each team's own view.)"""
+    out = dict(e, possession=OTHER.get(e["possession"], e["possession"]))
+    if e.get("ball_zone"):
+        out["ball_zone"] = [7 - e["ball_zone"][0], 5 - e["ball_zone"][1]]
+    if e.get("ball_xy"):
+        out["ball_xy"] = [100 - e["ball_xy"][0], 100 - e["ball_xy"][1]]
+    for key in ("shape", "block", "positions"):
+        out[f"analyzed_team_{key}"] = e.get(f"other_team_{key}")
+        out[f"other_team_{key}"] = e.get(f"analyzed_team_{key}")
+    out["events"] = []
+    for ev in e.get("events", []):
+        ev = dict(ev, team=OTHER.get(ev.get("team"), ev.get("team")))
+        if ev.get("xy"):
+            ev["xy"] = [100 - ev["xy"][0], 100 - ev["xy"][1]]
+        out["events"].append(ev)
+    out["players"] = []                     # shirt numbers were read for one team only
+    return out
+
+
+def games_of(cfg, team_name):
+    """[(game, mirrored)] for a team: films where it is the analyzed team, plus films
+    where it is the other team. Each film counts once: the same file saved twice
+    (to fix a color, or once per team) uses the newest one that is about this team."""
+    picked = {}
+    for mirrored, key in ((True, "other_team_name"), (False, "analyzed_team_name")):
+        for g in cfg["games"]:
+            if same_team(g.get(key), team_name):
+                picked[g.get("file") or g["id"]] = (g, mirrored)
+    return list(picked.values())
+
+
+def has_report(cfg, team_name, logs_dir=None):
+    """True when at least one film of this team has been analyzed."""
+    return any(load_log(g["id"], logs_dir) for g, _ in games_of(cfg, team_name))
+
+
 def team_profile(cfg, team_name, logs_dir=config.LOGS_DIR):
-    """Combine every game where `team_name` is the analyzed team."""
-    games = [g for g in cfg["games"] if g.get("analyzed_team_name") == team_name]
-    per_game = [game_stats(g, logs_dir) for g in games]
+    """Combine every game `team_name` plays in, each film counted once."""
+    sides = games_of(cfg, team_name)
+    games = [mirror_game(g) if flip else g for g, flip in sides]
+    per_game = [game_stats(g, logs_dir, mirrored=flip) for g, (_, flip) in zip(games, sides)]
     profile = {
         "team": team_name,
         "games": [_context(g) for g in games],
         "frames_logged": sum(s["frames_logged"] for s in per_game),
         "frames_wide": sum(s["frames_wide"] for s in per_game),
         "minutes_covered": sum(s["minutes_covered"] for s in per_game),
+        "shots_counted": bool(per_game) and all(s["shots_counted"] for s in per_game),
+        "close_looks": sum(s["close_looks"] for s in per_game),
+        "marked": sum(s["marked"] for s in per_game),
+        "per_game": [dict(s, game=g) for g, s in zip(games, per_game)],
     }
     profile["avg_confidence"] = (
         sum(s["avg_confidence"] * s["frames_wide"] for s in per_game) / profile["frames_wide"]
@@ -258,7 +353,10 @@ def team_profile(cfg, team_name, logs_dir=config.LOGS_DIR):
         profile[key] = sum((s[key] for s in per_game), Counter())
     for key in ("spots_in", "spots_out"):
         profile[key] = merge_spots(s[key] for s in per_game)
-    events = [e for s in per_game for e in s["events"] if e["type"] != "shot"]
+        if len(average_positions(profile[key])) > 11:     # films with different formations:
+            profile[key] = max((s[key] for s in per_game),          # draw the one seen most
+                               key=lambda spots: sum(map(len, spots.values())))
+    events = [e for s in per_game for e in s["events"] if e["type"] not in ("shot", "likely_goal")]
     shots = [e for s in per_game for e in s["shots"]]
     profile["events_for"] = [e for e in events if e.get("team") == "analyzed_team"]
     profile["events_against"] = [e for e in events if e.get("team") == "other_team"]

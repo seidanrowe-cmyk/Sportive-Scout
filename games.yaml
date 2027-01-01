@@ -26,6 +26,7 @@ games:
     kickoff_time: "00:00"             # video time when the 1st half kicks off
     first_half_end: ""                # video time the 1st half ends (optional, skips halftime)
     second_half_start: ""             # video time the 2nd half kicks off
+    game_end: ""                      # video time of the final whistle (optional, if the film runs on)
     final_score: ""                   # analyzed team first, e.g. "2-1"
     goal_times:                       # every goal in the video, so none are missed
       # - {time: "23:10", team: analyzed_team, position: ST, how: counter}
@@ -48,6 +49,7 @@ games:
     kickoff_time: "00:00"
     first_half_end: ""
     second_half_start: ""
+    game_end: ""
     final_score: ""
     goal_times: []
     playoff: false

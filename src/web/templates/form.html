@@ -1,0 +1,125 @@
+{% extends "base.html" %}
+{% block title %}{{ 'Change this film' if game else 'Add a film' }}{% endblock %}
+{% macro err(name) %}{% if problems.get(name) %}<p class="problem" id="p-{{ name }}">{{ problems[name] }}</p>{% endif %}{% endmacro %}
+{% macro shirts(name, legend) %}
+<fieldset class="shirts" {% if problems.get(name) %}aria-describedby="p-{{ name }}"{% endif %}>
+  <legend>{{ legend }}</legend>
+  <div class="swatches">
+  {% for color, hex in swatches %}<label title="{{ color }}"><input type="radio" name="{{ name }}" value="{{ color }}" {% if v[name] == color %}checked{% endif %}><svg viewBox="0 0 32 30" aria-hidden="true"><path fill="{{ hex }}" d="M11 2 2 6l3 8 4-1.6V28h14V12.400L27 14l3-8-9-4c-1 3-9 3-10 0z"/></svg><span>{{ color }}</span></label>{% endfor %}
+  </div>{{ err(name) }}
+</fieldset>
+{% endmacro %}
+{% macro goal_row(g) %}
+<div class="goal-row">
+  <label>Film time<input name="goal_time" value="{{ g.time }}" placeholder="23:10" inputmode="numeric" class="time"></label>
+  <label>Scored by<select name="goal_team"><option value="analyzed_team" data-name="team" {% if g.team != 'other_team' %}selected{% endif %}>{{ v.team or 'First team' }}</option><option value="other_team" data-name="other" {% if g.team == 'other_team' %}selected{% endif %}>{{ v.other or 'Other team' }}</option></select></label>
+  <label>Position<select name="goal_position"><option value="">Not sure</option>{% for p in positions %}<option {% if g.position == p %}selected{% endif %}>{{ p }}</option>{% endfor %}</select></label>
+  <label>How<select name="goal_how"><option value="">Not sure</option>{% for k, t in how %}<option value="{{ k }}" {% if g.how == k %}selected{% endif %}>{{ t }}</option>{% endfor %}</select></label>
+  <button type="button" class="link" data-remove>Remove</button>
+</div>
+{% endmacro %}
+{% block main %}
+<form class="wrap narrow film-form" method="post" novalidate data-length="{{ length or '' }}" {% if game %}data-editing{% endif %}>
+  <h1>{{ 'Change this film' if game else 'Add a film' }}</h1>
+  {% if problems %}<p class="banner" role="alert" tabindex="-1" data-focus>{{ problems|length }} {{ 'thing needs' if problems|length == 1 else 'things need' }} fixing before this can be saved. {{ 'It is' if problems|length == 1 else 'They are' }} marked below.</p>{% endif %}
+
+  <section>
+    <h2>The film</h2>
+    <input type="hidden" name="file" value="{{ v.file }}">
+    <div class="picked" {% if not v.file %}hidden{% endif %}>
+      <p><b data-picked-name>{{ v.file|basename }}</b> <span class="quiet" data-picked-info></span></p>
+      <button type="button" class="link" data-change>Pick another film</button>
+    </div>
+    {{ err('file') }}
+    <p class="problem" data-film-problem role="alert" hidden></p>
+    <div class="picker" {% if v.file %}hidden{% endif %}>
+      <p>These are the videos on this computer, newest first. The film is read where it is, so nothing is copied or uploaded.</p>
+      <ul class="found" data-found aria-busy="true"><li class="quiet">Looking for videos…</li></ul>
+      <p class="row"><button type="button" class="btn plain" data-browse>Browse for it</button>
+        <button type="button" class="link" data-open="drive">It's on Google Drive</button>
+        <button type="button" class="link" data-open="paste">Paste its location</button>
+        <button type="button" class="link" data-open="upload">Upload a short clip</button></p>
+      <div data-panel="drive" hidden>
+        <label>Google Drive share link<input data-drive-link type="url" placeholder="https://drive.google.com/file/d/…"></label>
+        <p class="quiet">In Drive, set sharing to "Anyone with the link" first. A full game can take a while to download.</p>
+        <button type="button" class="btn plain" data-drive>Download it</button>
+        <ul class="found" data-drive-list hidden></ul>
+        <div class="bar" data-drive-bar hidden><i></i></div><p class="quiet" data-drive-text role="status"></p>
+      </div>
+      <div data-panel="paste" hidden>
+        <label>File location<input data-paste placeholder="Right-click the film, copy its path, paste it here"></label>
+        <button type="button" class="btn plain" data-use-paste>Use this film</button>
+      </div>
+      <div data-panel="upload" hidden>
+        <label>A clip up to 1 GB<input type="file" data-clip accept="video/*,.mkv"></label>
+        <div class="bar" data-upload-bar hidden><i></i></div>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <h2>The teams</h2>
+    <fieldset class="choice"><legend>Is your own team playing in this film?</legend>
+      <label><input type="radio" name="mine" value="yes" {% if v.mine != 'no' %}checked{% endif %}>Yes</label>
+      <label><input type="radio" name="mine" value="no" {% if v.mine == 'no' %}checked{% endif %}>No, I'm scouting</label>
+    </fieldset>
+    <datalist id="teams">{% for t in teams %}<option value="{{ t }}">{% endfor %}</datalist>
+    <div class="pair">
+      <div><label><span data-mine-label>{{ 'Team to scout' if v.mine == 'no' else 'Your team' }}</span><input name="team" value="{{ v.team }}" list="teams" autocomplete="off"></label>{{ err('team') }}
+        {{ shirts('team_shirt', 'Their shirts in this film') }}</div>
+      <div><label>Other team<input name="other" value="{{ v.other }}" list="teams" autocomplete="off"></label>{{ err('other') }}
+        {{ shirts('other_shirt', 'Their shirts in this film') }}</div>
+    </div>
+  </section>
+
+  <section>
+    <h2>Kickoff and halftime</h2>
+    <p>Move the slider until you find each moment, then press its button. Or type the times.</p>
+    <div class="scrub" hidden>
+      <div class="frame"><img data-frame alt="A still from the film"><span data-clock>0:00</span></div>
+      <input type="range" min="0" max="100" value="0" step="1" data-slider aria-label="Place in the film">
+      <div class="steps"><button type="button" data-step="-60">−1 min</button><button type="button" data-step="-5">−5 s</button><button type="button" data-step="-1">−1 s</button><button type="button" data-step="1">+1 s</button><button type="button" data-step="5">+5 s</button><button type="button" data-step="60">+1 min</button></div>
+    </div>
+    <div class="times">
+      {% for name, label, hint in [('kickoff_time', 'Kickoff', 'Empty means the film starts at kickoff'), ('first_half_end', 'First half ends', 'Empty means no halftime in the film'), ('second_half_start', 'Second half starts', 'Needed for a full game'), ('game_end', 'Final whistle', 'Empty means the film ends with the game')] %}
+      <div><label>{{ label }}<input class="time" name="{{ name }}" value="{{ v[name] }}" placeholder="0:00" inputmode="numeric"></label>
+      <button type="button" class="link" data-set="{{ name }}" hidden>Set to this picture</button><p class="quiet">{{ hint }}</p>{{ err(name) }}</div>
+      {% endfor %}
+    </div>
+    <fieldset class="choice"><legend>In the first half, which goal does <span data-team-name>{{ v.team or 'the first team' }}</span> attack?</legend>
+      <label><input type="radio" name="direction" value="left" {% if v.direction == 'left' %}checked{% endif %}>← The left goal on screen</label>
+      <label><input type="radio" name="direction" value="right" {% if v.direction == 'right' %}checked{% endif %}>The right goal on screen →</label>
+      {{ err('direction') }}
+    </fieldset>
+  </section>
+
+  <section>
+    <h2>Goals <small>optional</small></h2>
+    <p>Type the film time of any goal you know. Sportive Scout also looks for goals by the kickoffs after them, and asks you to check what it found.</p>
+    <div data-goals>{% for g in v.goals %}{{ goal_row(g) }}{% endfor %}</div>
+    <template data-goal-template>{{ goal_row({'time': '', 'team': 'analyzed_team', 'position': '', 'how': ''}) }}</template>
+    {{ err('goals') }}
+    <button type="button" class="btn plain" data-add-goal>Add a goal</button>
+  </section>
+
+  <details class="more" {% if v.final_score or v.notes or v.playoff %}open{% endif %}>
+    <summary>Score, level and notes</summary>
+    <div class="pair">
+      <label>Final score<input name="final_score" value="{{ v.final_score }}" placeholder="2-1"></label>
+      <label>The other team was<select name="opponent_strength">{% for s, t in [('weaker', 'weaker than usual'), ('similar', 'about the same level'), ('stronger', 'stronger than usual')] %}<option value="{{ s }}" {% if v.opponent_strength == s %}selected{% endif %}>{{ t }}</option>{% endfor %}</select></label>
+    </div>
+    <label class="check"><input type="checkbox" name="playoff" {% if v.playoff %}checked{% endif %}>It was a playoff game</label>
+    <label>Notes<textarea name="notes" rows="3">{{ v.notes }}</textarea></label>
+  </details>
+
+  <div class="submit">
+    {% if game %}
+    <button class="btn big">Save changes</button> <a href="{{ url_for('film', game_id=game.id) }}">Cancel</a>
+    {% else %}
+    {% include "run_options.html" %}
+    <button class="btn big">Save and analyze</button>
+    {% endif %}
+  </div>
+</form>
+{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='form.js') }}?v={{ version|urlencode }}" defer></script>{% endblock %}

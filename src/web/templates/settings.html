@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block title %}Settings{% endblock %}
+{% block main %}
+<div class="wrap narrow settings">
+  <h1>Settings</h1>
+  {% if reader_problem %}<p class="banner" role="alert">{{ reader_problem }}</p>{% endif %}
+  <section>
+    <h2>Claude, for a closer look</h2>
+    <p>Sportive Scout works for free without this. With a key from Anthropic, Claude also looks at the key moments of each film and picks out shots, set pieces and how chances started.</p>
+    <p>It costs at most ${{ '%.2f'|format(claude_cost) }} a film, charged by Anthropic to your key. Only stills from those moments are sent, never the whole film.</p>
+    <form method="post">
+      {% if key %}
+      <p class="banner good">A key is saved on this computer.</p>
+      <button class="btn plain" name="forget" value="1">Remove the key</button>
+      {% else %}
+      <label>Anthropic key<input name="key" type="password" autocomplete="off" placeholder="sk-ant-…"></label>
+      <p class="quiet">Make one at <a href="https://platform.claude.com/settings/keys" rel="noreferrer">platform.claude.com</a>. If you're under 18, ask a parent or coach to do this part.</p>
+      <button class="btn">Save the key</button>
+      {% endif %}
+    </form>
+  </section>
+  <section>
+    <h2>Your film and your data</h2>
+    <p>Films are read where they are. Reports are saved in the Sportive Scout folder. Nothing leaves this computer unless you save a key above.</p>
+  </section>
+</div>
+{% endblock %}

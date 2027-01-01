@@ -45,10 +45,10 @@ def test_nothing_to_draw():
 def test_formation_map_caption_says_where_dots_came_from():
     fig = viz.formation_map("4-3-3", None, "t", observed=observed(8))
     texts = [t.get_text() for t in fig.axes[0].texts]
-    assert any("average logged positions" in t for t in texts)
+    assert any("Average spots" in t for t in texts)
     plt.close(fig)
     fig = viz.formation_map("4-3-3", None, "t")
-    assert any("template" in t.get_text() for t in fig.axes[0].texts)
+    assert any("not from player spots" in t.get_text() for t in fig.axes[0].texts)
     plt.close(fig)
 
 

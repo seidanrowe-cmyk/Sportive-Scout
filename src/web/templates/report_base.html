@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block title %}{{ us.team }} vs {{ them.team }}{% endblock %}
+{% macro moments(items) %}{% if items %}<p class="moments"><span>On film</span>{% for m in items[:6] %}{% if source == 'report' and m.game %}<button type="button" data-play="{{ m.game }}" data-t="{{ secs(m.time) }}">{{ m.time }}</button>{% else %}<b>{{ m.time }}</b>{% endif %}{% endfor %}</p>{% endif %}{% endmacro %}
+{% macro strength(e) %}<span class="ev {{ e|replace(' ', '-') }}">{{ e }}</span>{% endmacro %}
+{% block main %}
+<div class="report-head">
+  <div class="wrap">
+    {% if source == 'sample' %}<p class="sample-note">These teams and numbers are made up, to show you what a report looks like. <a href="{{ url_for('new_film') }}">Add your own film</a></p>{% endif %}
+    <p class="score">{{ us.team }} <i>vs</i> {{ them.team }}</p>
+    <nav class="tabs" aria-label="Report">
+      {% for key, label, url in [('summary', 'Summary', url_for('report', source=source)), ('game', 'The game', url_for('game_story', source=source)), ('them', them.team, url_for('team', source=source, side='them')), ('us', us.team, url_for('team', source=source, side='us')), ('plan', 'Game plan', url_for('plan', source=source))] %}
+      <a href="{{ url }}" {% if page == key %}aria-current="page"{% endif %}>{{ label }}</a>{% endfor %}
+      <a class="pdf" href="{{ url_for('packet', source=source) }}" download>Print packet (PDF)</a>
+    </nav>
+  </div>
+</div>
+<div class="wrap report">{% block report %}{% endblock %}</div>
+<dialog class="player" aria-label="Film">
+  <form method="dialog"><button class="link">Close</button></form>
+  <video controls playsinline preload="metadata"></video>
+  <img alt="Still from the film" hidden>
+  <p class="quiet" hidden>This browser can't play this kind of video, so here's the picture at that moment.</p>
+</dialog>
+{% endblock %}

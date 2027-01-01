@@ -119,7 +119,8 @@ def find_videos(places, max_depth=MAX_DEPTH, time_limit=SEARCH_SECONDS):
                 stat = entry.stat()
             except OSError:
                 continue
-            if stat.st_size < SMALLEST_GAME_BYTES:
+            # Anything a coach put in film/ themselves is listed, short clips too.
+            if stat.st_size < SMALLEST_GAME_BYTES and folder != config.FILM_DIR:
                 continue
             key = os.path.normcase(os.path.abspath(entry.path))
             if key not in seen:

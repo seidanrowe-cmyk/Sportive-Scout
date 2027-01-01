@@ -1,5 +1,6 @@
 """Tests for the two easy ways to bring in film: Browse and a Google Drive link."""
 import subprocess
+import shutil
 import sys
 import types
 from collections import namedtuple
@@ -27,6 +28,7 @@ def test_parse_link(link, expected):
 def fake_gdown(monkeypatch, download=None, download_folder=None):
     module = types.SimpleNamespace(download=download, download_folder=download_folder)
     monkeypatch.setitem(sys.modules, "gdown", module)
+    monkeypatch.setattr(drive_link, "drive_name", lambda file_id: None)     # no internet in tests
 
 
 def test_download_video_saves_into_film_folder_and_reports_progress(tmp_path, monkeypatch):
@@ -64,6 +66,26 @@ def test_download_video_refuses_a_link_that_is_not_a_video(tmp_path, monkeypatch
     fake_gdown(monkeypatch, download=lambda **k: str(tmp_path / "roster.pdf"))
     with pytest.raises(drive_link.DriveError, match="isn't a video"):
         drive_link.download_video("abc", film_dir=tmp_path)
+
+
+def test_big_film_keeps_its_drive_name(tmp_path, monkeypatch):
+    def download(id, output, quiet, resume, progress):
+        (tmp_path / "x").write_bytes(b"film")
+        assert output == str(tmp_path / "Lions vs. Tigers.mp4")
+        return str(shutil.move(tmp_path / "x", output))
+    fake_gdown(monkeypatch, download=download)
+    monkeypatch.setattr(drive_link, "drive_name", lambda file_id: "Lions vs. Tigers.mp4")
+    monkeypatch.setattr(drive_link.video_check, "video_problem", lambda path: None)
+    assert drive_link.download_video("abc", film_dir=tmp_path) == "Lions vs. Tigers.mp4"
+
+
+def test_big_film_with_a_made_up_name_is_kept_when_it_plays(tmp_path, monkeypatch):
+    odd = tmp_path / "download?id=abcdefgh"
+    odd.write_bytes(b"film")
+    fake_gdown(monkeypatch, download=lambda **k: str(odd))
+    monkeypatch.setattr(drive_link.video_check, "video_problem", lambda path: None)
+    assert drive_link.download_video("abcdefgh", film_dir=tmp_path) == "Drive film abcdef.mp4"
+    assert not odd.exists()
 
 
 def test_list_folder_videos_keeps_only_videos(monkeypatch):
@@ -116,7 +138,7 @@ def test_download_video_explains_drive_limiting_a_big_video(tmp_path, monkeypatc
             "Too many users have viewed or downloaded this file recently. Please try "
             "accessing the file again later."))
     fake_gdown(monkeypatch, download=download)
-    with pytest.raises(drive_link.DriveError, match="Pick it from this computer") as caught:
+    with pytest.raises(drive_link.DriveError, match="from the list") as caught:
         drive_link.download_video("abc", film_dir=tmp_path)
     assert "limiting downloads" in str(caught.value)
 
@@ -128,7 +150,7 @@ def test_download_video_passes_on_googles_own_reason(tmp_path, monkeypatch):
     with pytest.raises(drive_link.DriveError) as caught:
         drive_link.download_video("abc", film_dir=tmp_path)
     message = str(caught.value)
-    assert "Something new went wrong." in message and "Pick it from this computer" in message
+    assert "Something new went wrong." in message and "pick the downloaded file" in message
     assert "Failed to retrieve file url" not in message
 
 

@@ -1,0 +1,9 @@
+{% extends "base.html" %}
+{% block title %}{{ title }}{% endblock %}
+{% block main %}
+<div class="wrap narrow lone">
+  <h1>{{ title }}</h1>
+  <p class="lede">{{ text }}</p>
+  <p><a class="btn" href="{{ url_for('films') }}">Go to your films</a></p>
+</div>
+{% endblock %}

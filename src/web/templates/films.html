@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{% block title %}Your films{% endblock %}
+{% block main %}
+<div class="wrap">
+  <div class="page-head">
+    <h1>Your films</h1>
+    {% if cards %}<a class="btn" href="{{ url_for('new_film') }}">Add a film</a>{% endif %}
+  </div>
+
+  {% if not cards %}
+  <div class="first">
+    <p class="lede">Add a game film to get started. One film of two teams gives you a report on both.</p>
+    <p class="row"><a class="btn big" href="{{ url_for('new_film') }}">Add your first film</a>
+    <a class="btn plain" href="{{ url_for('report', source='sample') }}">Look at a sample report</a></p>
+  </div>
+  {% else %}
+
+  {% set both = matchup.our_team and matchup.opponent and ready.get(matchup.our_team) and ready.get(matchup.opponent) %}
+  <section class="matchup" id="matchup" aria-labelledby="mh">
+    <h2 id="mh">Next game</h2>
+    <form method="post" action="{{ url_for('matchup') }}">
+      <label>Your team
+        <select name="our_team">
+          {% for t in teams %}<option {% if t == matchup.our_team %}selected{% endif %}>{{ t }}</option>{% endfor %}
+        </select></label>
+      <span class="vs" aria-hidden="true">vs</span>
+      <label>Opponent
+        <select name="opponent">
+          {% for t in teams %}<option {% if t == matchup.opponent %}selected{% endif %}>{{ t }}</option>{% endfor %}
+        </select></label>
+      <button class="btn">Open the report</button>
+    </form>
+    {% if request.args.get('matchup') == 'same' %}<p class="problem" role="alert">Pick two different teams.</p>
+    {% elif not both %}<p class="quiet">The report fills in once a film of each team has been watched.</p>{% endif %}
+  </section>
+
+  <ul class="films">
+    {% for g, s in cards %}
+    <li>
+      <a href="{{ url_for('film', game_id=g.id) }}">
+        <span class="thumb">{% if s.film_found %}<img src="{{ url_for('still', game_id=g.id, t=secs(g.kickoff_time) + 60) }}" alt="" loading="lazy">{% endif %}</span>
+        <span class="film-name">{{ g.analyzed_team_name }} <i>vs</i> {{ g.other_team_name }}</span>
+        <span class="film-meta">{% if g.final_score %}{{ g.final_score }}{% else %}{{ g.file|basename }}{% endif %}</span>
+        <span class="status {{ s.status }}" data-film="{{ g.id }}">{{ s.label }}{% if s.status == 'running' %} {{ (s.job.share * 100)|int }}%{% endif %}</span>
+      </a>
+    </li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+</div>
+{% endblock %}

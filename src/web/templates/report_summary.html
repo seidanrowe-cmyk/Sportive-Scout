@@ -1,0 +1,26 @@
+{% extends "report_base.html" %}
+{% block report %}
+<h1>{% if takeaways|length == 3 %}Three things for this week{% elif takeaways %}What stood out{% else %}Nothing to report yet{% endif %}</h1>
+{% for t in missing %}<p class="banner">No film of {{ t }} has been watched yet. <a href="{{ url_for('films') }}">Go to your films</a></p>{% endfor %}
+{% if not takeaways and not missing %}<p class="lede">Too little was seen clearly to say anything you could trust. Watch more of the film, or add the goals to it.</p>{% endif %}
+<ol class="takeaways">
+  {% for t in takeaways %}
+  <li class="{{ t.kind }}">
+    <div>
+      <p class="kind">{{ t.label }} <span>{{ t.team }}</span></p>
+      <h2>{{ t.title }}</h2>
+      <p class="do">{{ t.action }}</p>
+      <p class="quiet">{{ t.seen }}.</p>
+      {{ moments(t.moments) }}
+    </div>
+    {% if t.area %}{{ t.area }}{% endif %}
+  </li>
+  {% endfor %}
+</ol>
+{% if drill %}
+<section class="drill">
+  <div><h2>{{ drill.name }}</h2><p>{{ drill.minutes }} minutes. {{ drill.why }}.</p></div>
+  <dl><div><dt>Set up</dt><dd>{{ drill.setup }}</dd></div><div><dt>How it works</dt><dd>{{ drill.how }}</dd></div><div><dt>Say this</dt><dd>{{ drill.point }}</dd></div></dl>
+</section>
+{% endif %}
+{% endblock %}

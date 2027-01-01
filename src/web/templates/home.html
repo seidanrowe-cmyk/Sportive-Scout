@@ -1,0 +1,68 @@
+{% extends "base.html" %}
+{% block title %}Sportive Scout: scouting reports from your own game film{% endblock %}
+{% block description %}Pick a soccer game film. Sportive Scout finds the players and the ball and writes a scouting report and game plan.{% endblock %}
+{% block body_class %}home{% endblock %}
+{% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='home.css') }}?v={{ version|urlencode }}">{% endblock %}
+{% macro figure(x, y, pos, who) %}<div class="p {{ who }}" style="--x:{{ '%.1f'|format(x) }};--y:{{ '%.1f'|format(y) }}"><i></i><svg viewBox="0 0 24 44" aria-hidden="true"><circle cx="12" cy="5" r="4.200"/><path class="shirt" d="M8 10h8l5 6-2.600 2.500L16.500 17v9h-9v-9l-1.900 1.500L3 16z"/><path class="legs" d="M7.500 26h9l.8 17h-3.600L12 31l-1.700 12H6.700z"/></svg><b>{{ pos }}</b></div>{% endmacro %}
+{% block main %}
+<section class="rise" data-sc-act="pin" data-sc-span="2.6" aria-label="From the touchline to the tactics board">
+  <div class="sc-stage stage">
+    <div class="hero-copy">
+      <h1>Film study, done before practice.</h1>
+      <p>Pick a game film. Sportive Scout finds the players and the ball, then writes the scouting report and the game plan.</p>
+      <p class="row">{% block cta %}<a class="btn big" href="{{ url_for('new_film') }}">Add a film</a><a class="see" href="{{ url_for('report', source='sample') }}">See a sample report</a>{% endblock %}</p>
+    </div>
+    <div class="scene" aria-hidden="true">
+      <div class="field">
+        <svg class="ground" viewBox="-4 -4 113 76" preserveAspectRatio="none">
+          <rect x="-4" y="-4" width="113" height="76" fill="#2B7353"/>{% for i in range(6) %}<rect x="{{ i * 17.5 }}" width="8.750" y="-4" height="76" fill="#327C5B"/>{% endfor %}
+          <g class="heatmap">{% for r in range(4) %}{% for c in range(6) %}<rect x="{{ c * 17.5 }}" y="{{ r * 17 }}" width="17.5" height="17" fill="#D8F24A" opacity="{{ '%.2f'|format(0.85 * heat[r, c] / heat.max()) }}"/>{% endfor %}{% endfor %}</g>
+          <g fill="none" stroke="#fff" stroke-opacity=".8" stroke-width=".45"><path d="M0 0h105v68H0zM52.500 0v68M0 13.800h16.500v40.300H0M0 24.800h5.500v18.300H0M105 13.800H88.500v40.300H105M105 24.800h-5.500v18.300h5.500M16.500 26.700a9.150 9.150 0 0 1 0 14.600M88.500 26.700a9.150 9.150 0 0 0 0 14.600"/><circle cx="52.500" cy="34" r="9.150"/></g>
+        </svg>
+        {% for s in theirs %}{{ figure(s.x, s.y, s.pos, 'them') }}{% endfor %}
+        {% for s in ours %}{{ figure(s.x, s.y, s.pos, 'us') }}{% endfor %}
+      </div>
+    </div>
+    <p class="line l1">It finds who is who by their shirts.</p>
+    <p class="line l2">It works out where everyone stands.</p>
+    <p class="line l3">Then it shows where the ball keeps going.</p>
+  </div>
+</section>
+
+<section class="wrap out">
+  <h2>What you take to training</h2>
+  <p class="lede">Three things to know, each with the moments on film that show it. This one is from a made-up game.</p>
+  <ol class="takeaways">
+    {% for t in takeaways %}<li class="{{ t.kind }}"><div><p class="kind">{{ t.label }} <span>{{ t.team }}</span></p><h3>{{ t.title }}</h3><p class="do">{{ t.action }}</p></div>{% if t.area %}{{ t.area }}{% endif %}</li>{% endfor %}
+  </ol>
+</section>
+
+<section class="board">
+  <div class="wrap">
+    <h2>The rest of the report is there when you want it</h2>
+    <div class="spread">
+      <div class="lead"><h3>Where the ball is when {{ them.team }} have it</h3>{{ heat_svg }}
+        <p>There's also a game plan, a checklist for the first 15 minutes, and a short packet to print for your staff.</p></div>
+      <div><h3>How {{ them.team }} defend</h3>{{ shape_svg }}</div>
+      <div><h3>Where {{ them.team }} lose it</h3>{{ turnovers_svg }}</div>
+    </div>
+  </div>
+</section>
+
+<section class="wrap honest">
+  <h2>What it can and can't see</h2>
+  <div class="two">
+    <div><p><b>It can</b> follow players and the ball on most wide film, tell two teams apart when their shirts differ, and count how often things happen.</p>
+    <p>One film of two teams gives you a report on both.</p></div>
+    <div><p><b>It can't</b> read shirt numbers or spot goals and shots by itself. You type in the goal times. Positions are good to several meters, not inches.</p>
+    <p>Anything it only saw once is marked that way, so you know to check it.</p></div>
+  </div>
+</section>
+
+<section class="wrap ending">
+  <h2>Your film stays on your computer.</h2>
+  <p class="lede">There's no account and nothing to upload. Start it before dinner and read the report after.</p>
+  <p>{% block cta_end %}<a class="btn big" href="{{ url_for('new_film') }}">Add a film</a>{% endblock %}</p>
+</section>
+{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='scrollcraft.js') }}" defer></script><script src="{{ url_for('static', filename='home.js') }}?v={{ version|urlencode }}" defer></script>{% endblock %}

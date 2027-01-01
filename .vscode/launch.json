@@ -5,8 +5,7 @@
       "name": "Sportive Scout app",
       "type": "debugpy",
       "request": "launch",
-      "module": "streamlit",
-      "args": ["run", "app.py"],
+      "program": "app.py",
       "python": "${workspaceFolder}/.venv/bin/python",
       "cwd": "${workspaceFolder}"
     }

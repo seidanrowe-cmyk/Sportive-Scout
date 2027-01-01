@@ -59,6 +59,8 @@ MODES = {
         "fast_sources": True,
     },
 }
+# The website's default: looks often enough to see every kickoff, which is how goals are found.
+MODES["close"] = dict(MODES["fast"], pass1_interval=2)
 DEFAULT_MODE = "regular"
 MODE_ALIASES = {"standard": "regular"}   # older manifests used "standard"
 MERGE_GAP = 20          # key moments closer than this share one window
@@ -198,6 +200,7 @@ def _cell_info(game, cell, frame):
 def pass1_segments(game, duration, minutes=None):
     """The (start, length) stretches of video to scan: each half, no break."""
     kickoff = game["kickoff_s"]
+    duration = min(duration, game.get("game_end_s") or duration)
     if minutes:
         return [(kickoff, min(minutes * 60, duration - kickoff))]
     second = game["second_half_start_s"]
@@ -274,7 +277,7 @@ def pass1_mode(game):
     """The mode Pass 1 was run in (so Pass 2 can match it)."""
     path = config.FRAMES_DIR / game["id"] / "pass1" / "manifest.json"
     if path.exists():
-        mode = json.loads(path.read_text()).get("mode", DEFAULT_MODE)
+        mode = json.loads(path.read_text(encoding="utf-8")).get("mode", DEFAULT_MODE)
         return MODE_ALIASES.get(mode, mode)
     return DEFAULT_MODE
 

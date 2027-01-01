@@ -57,6 +57,35 @@ def test_team_model_keeps_a_kit_in_shade_with_its_team():
     assert model.team_of(BLACK) is None
 
 
+def test_white_shirt_in_shadow_is_brightened_by_the_grass_beside_it():
+    frame = np.zeros((200, 200, 3), np.uint8)
+    frame[:] = (30, 50, 25)                        # grass in the shadow of a building
+    frame[60:120, 90:110] = (75, 75, 75)           # a white shirt there looks gray
+    lit_grass = [60, 100, 50]
+    assert min(teams.shirt_rgb(frame, (90, 60, 20, 60), lit_grass)) >= 145
+    assert max(teams.shirt_rgb(frame, (90, 60, 20, 60), [30, 50, 25])) == 75   # same light: unchanged
+
+
+def test_kit_colors_pick_the_teams_even_when_shade_makes_an_extra_group():
+    # White in sun, white in deep shade and maroon: shade white must not become the maroon team.
+    rng = np.random.default_rng(7)
+    noise = lambda base, n: np.clip(np.array(base) + rng.normal(0, 6, (n, 3)), 0, 255).astype(int).tolist()
+    shirts = noise([225, 225, 225], 200) + noise([120, 122, 128], 120) + noise([110, 35, 50], 200)
+    model = teams.TeamModel(shirts, "maroon shirts", "white shirts")
+    assert model.team_of([110, 35, 50]) == "analyzed_team"
+    assert model.team_of([120, 122, 128]) == "other_team"
+
+
+def test_someone_alone_in_front_of_goal_is_the_keeper():
+    player = lambda x, y=50: {"role": "player", "team": "other_team", "xy": (x, y)}
+    alone = [player(4), player(20), player(30)]
+    tracking._name_keeper(alone, "analyzed_team", lambda x: x)
+    assert (alone[0]["role"], alone[0]["team"]) == ("goalkeeper", "analyzed_team")
+    crowd = [player(4), player(6), player(30)]     # a corner: nobody stands alone
+    tracking._name_keeper(crowd, "analyzed_team", lambda x: x)
+    assert all(p["role"] == "player" for p in crowd)
+
+
 def test_label_frame_allows_only_a_few_odd_shirts():
     rng = np.random.default_rng(5)
     model = teams.TeamModel(_shirts(rng), "red shirts", "white shirts")
@@ -157,8 +186,69 @@ def test_label_positions_when_attacking_left():
     assert labels["LB"] == [80, 85]      # attacking left, their left is the screen's bottom
 
 
+def test_label_positions_always_gives_a_formation_teams_play():
+    # One defender far behind the rest: still a back line of at least three.
+    spots = [(5, 50), (25, 20), (26, 50), (27, 80), (40, 20), (41, 40), (42, 60), (43, 80),
+             (60, 40), (61, 60)]
+    assert tracking.label_positions(spots, "right")["shape"] == "4-4-2"
+
+
+def test_label_positions_leaves_out_the_keeper_and_double_boxes():
+    twice = _four_three_three() + [(40.5, 31)]
+    assert tracking.label_positions(twice, "right")["shape"] == "4-3-3"
+    with_keeper = _four_three_three() + [(4, 50)]
+    assert tracking.label_positions(with_keeper, "right")["shape"] == "4-3-3"
+
+
 def test_label_positions_needs_enough_players():
     assert tracking.label_positions(_four_three_three()[:5], "right") is None
+
+
+def test_match_up_finds_the_cheapest_pairs():
+    cost = np.array([[4, 1, 3], [2, 0, 5], [3, 2, 2]], float)
+    assert list(tracking.match_up(cost)) == [1, 0, 2]
+    assert list(tracking.match_up(cost[:2])) == [1, 0]
+
+
+def _shape_entries(n, possession, rng, attacks="right"):
+    out = []
+    for _ in range(n):
+        spots = np.array(_four_three_three(attacks)) + rng.normal(0, 4, (10, 2))
+        labelled = tracking.label_positions([tuple(s) for s in spots], attacks)
+        out.append({"possession": possession, "_attacks": attacks,
+                    "analyzed_team_positions": labelled["positions"],
+                    "analyzed_team_shape": labelled["shape"]})
+    return out
+
+
+def test_steady_shapes_gives_one_formation_for_the_film():
+    rng = np.random.default_rng(3)
+    entries = _shape_entries(25, "analyzed_team", rng) + _shape_entries(3, "other_team", rng, "left")
+    tracking.steady_shapes(entries)
+    assert {e["analyzed_team_shape"] for e in entries[:25]} == {"4-3-3"}
+    assert entries[-1]["analyzed_team_shape"] is None          # 3 moments without the ball: too few
+    names = {p["pos"] for e in entries for p in e["analyzed_team_positions"]}
+    assert names == {"LB", "LCB", "RCB", "RB", "LCM", "CM", "RCM", "LW", "ST", "RW"}
+
+
+@pytest.mark.parametrize("name", tracking.FORMATIONS)
+def test_name_shape_knows_its_formations_at_any_size(name):
+    rng = np.random.default_rng(1)
+    spots = [(30 + x * 0.6 + rng.normal(0, 1), 20 + y * 0.6 + rng.normal(0, 1))
+             for x, y, _ in tracking.FORMATIONS[name]]
+    labels, shape = tracking.name_shape(spots)
+    assert shape == name and labels == [job for *_, job in tracking.FORMATIONS[name]]
+
+
+def test_name_shape_admits_when_it_looks_like_nothing():
+    ring = [(50 + 20 * np.cos(a), 50 + 20 * np.sin(a)) for a in np.linspace(0, 2 * np.pi, 10, False)]
+    assert tracking.name_shape(ring)[1] is None
+
+
+def test_steady_shapes_says_nothing_from_a_few_moments():
+    entries = _shape_entries(5, "analyzed_team", np.random.default_rng(3))
+    tracking.steady_shapes(entries)
+    assert all(not e["analyzed_team_positions"] and e["analyzed_team_shape"] is None for e in entries)
 
 
 def test_block_of():
@@ -175,15 +265,16 @@ def _entry(t, possession, ball=(50, 50), players=()):
             "_players": list(players), "_attacks": "right"}
 
 
-def test_turnover_needs_the_new_team_to_keep_the_ball():
-    entries = [_entry(0, "analyzed_team"), _entry(4, "other_team"), _entry(8, "other_team"),
-               _entry(12, "analyzed_team"), _entry(16, "other_team")]
-    tracking.add_events(entries)
-    turnovers = [(e["timestamp"], ev["team"]) for e in entries for ev in e["events"]]
-    # 00:04 counts (other team kept it at 00:08); 00:12 does not (lost again at 00:16);
-    # 00:16 counts (last frame, nothing contradicts it).
-    assert turnovers == [("00:04", "analyzed_team"), ("00:16", "analyzed_team")]
-    assert "_players" not in entries[0]
+def test_turnover_needs_both_teams_to_really_have_the_ball():
+    def run(owners, step=6):
+        entries = [_entry(4 * i, {"a": "analyzed_team", "o": "other_team"}[who], (30 + step * i, 50))
+                   for i, who in enumerate(owners)]
+        tracking.add_events(entries)
+        assert "_players" not in entries[0]
+        return [(e["timestamp"], ev["team"]) for e in entries for ev in e["events"]]
+    assert run("aaoo") == [("00:08", "analyzed_team")]
+    assert run("aaoa") == [] and run("aoo") == []       # one look isn't having the ball
+    assert run("aaoo", step=0) == []                    # a dead ball
 
 
 def test_press_is_three_defenders_near_the_ball_in_their_attacking_half():

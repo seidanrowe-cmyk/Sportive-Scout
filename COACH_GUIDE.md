@@ -27,31 +27,53 @@ to use. Nothing is uploaded anywhere: your film and reports stay in this folder.
 
 ## Using it
 
-- **Try the demo:** in the left sidebar, pick **Sample (fake demo)**. The teams in
-  it are made up. Start with the **⭐ Summary** tab.
-- **Your own games:** pick **My games**, then **Add a game**.
-  1. **Get the game video onto the computer first** (for example download it from
-     Google Drive into **Downloads**).
-  2. Under **Pick it from this computer**, choose it from the list. If it isn't
-     listed, paste where it is (Mac: in Finder, hold **Option**, right-click the video,
-     **Copy ... as Pathname**; Windows: hold **Shift**, right-click it, **Copy as
-     path**), or click **Look again** if you just downloaded it.
-  3. Wait for the green **✅ Ready** line with the game's length. The video is read
-     right where it is, so even a 6 GB game is ready in a second.
-  4. Say which team is which, pick the shirt colors, **Save game**, and press
-     **▶️ Analyze this game**. Do this for one game of your team and one game of the
-     opponent to get the scouting report and game plan.
-- The first analysis downloads a small video-reading model (about 36 MB).
-- Analyzing a full game on a laptop takes a while. Keep the page and the black
-  window open until it finishes.
+**See what you'll get first:** click **Sample** at the top. The teams in it are made up.
+
+**Your own game:**
+
+1. Get the game film onto the computer, for example from Google Drive into
+   **Downloads**. Any size is fine: the film is read where it is.
+2. Click **Add a film** and pick it from the list. If it isn't there, click
+   **Browse for it**.
+3. Type the two team names and click the shirt each one wears in this film.
+4. Move the slider under the picture to find kickoff, the end of the first half,
+   the start of the second half and the final whistle. Press **Set to this picture** at
+   each one. If your film stops when the game does, leave the final whistle empty.
+5. Say which goal your team attacks in the first half.
+6. Add the goals and the final score if you know them.
+7. Click **Save and analyze**. You can close the page and come back, but leave the
+   black window open and the computer awake.
+
+When it's done, look at the picture with the colored boxes. If the two teams are the
+wrong way round, click **The teams are swapped**. Then click **Open the report**.
+
+### Check the goals, mark the shots
+
+The app finds most goals by itself: after a goal both teams line up for a kickoff, and it
+watches for that. Open your film and click **Check them on film**, then press **Yes, a
+goal** or **Not a goal** for each one.
+
+It can't see shots, corners or fouls. To get them in the report, click **Mark moments**,
+play the film, and add each one: who, what, and where on the pitch. If you mark every shot,
+tick the box at the bottom and the report counts them. **The game** page then tells the
+whole story: every goal, every chance, and which way the game went.
+
+One film gives you a report on **both** teams. To prepare for a team you haven't
+played, add one film of them and one of your own team, then choose both under
+**Next game** on the Films page.
+
+In the report, click any time (like **23:10**) to watch that moment. **Print packet**
+saves a short PDF for your staff.
+
+The first analysis downloads a small player-finding file (about 36 MB).
 
 ## Claude's close look (optional, costs money)
 
-Everything above is free. In **⚙️ Settings** there's a spot for a **Claude API key**.
+Everything above is free. On the **Settings** page there's a spot for an **Anthropic key**.
 It's only for an extra feature where Claude looks closely at key moments (shots,
 set pieces, crosses). Leave it empty and the app works fine without it.
 
-An API key comes from **console.anthropic.com** and is billed by use, separately
+An API key comes from **platform.claude.com** and is billed by use, separately
 from any Claude chat plan. The app stops each game's close look at about $3.44.
 Never paste someone else's key: it bills their account.
 
@@ -74,10 +96,12 @@ Never paste someone else's key: it bills their account.
   click **Allow**. That's the app looking for game videos. If you clicked Don't
   Allow, turn it back on in **System Settings → Privacy & Security → Files and
   Folders → Terminal**.
-- **The game video isn't in the list:** paste its location (see **Using it** above),
-  or move it into **Downloads** and click **Look again**.
-- **"Upload a short clip" refuses the video:** it only takes clips up to 1 GB. Use
-  **Pick it from this computer** for full games.
+- **The game video isn't in the list:** click **Browse for it**, or move it into
+  **Downloads** and reload the page.
+- **"Upload a short clip" refuses the video:** it only takes clips up to 1 GB. Pick
+  full games from the list instead.
+- **"No players found in this film":** the film has to show a wide side view of the
+  pitch. Check that kickoff isn't set to a moment before the game starts.
 - **Start over completely:** delete the `.venv` folder inside the Sportive Scout
   folder (it may be hidden), then double-click the start file. Your games aren't
   in `.venv`, so they stay.
