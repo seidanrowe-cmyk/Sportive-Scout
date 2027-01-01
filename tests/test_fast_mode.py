@@ -2,7 +2,7 @@
 import numpy as np
 from PIL import Image
 
-from src import extract, moment_finder
+from src import config, extract, moment_finder
 from tests.conftest import make_game
 
 
@@ -158,3 +158,13 @@ def test_old_standard_manifest_reads_as_regular(tmp_path, monkeypatch):
     (tmp_path / "g1" / "pass1").mkdir(parents=True)
     (tmp_path / "g1" / "pass1" / "manifest.json").write_text('{"mode": "standard"}')
     assert extract.pass1_mode(make_game()) == "regular"
+
+
+# ---------- the final whistle ----------
+
+def test_film_after_the_final_whistle_is_left_out():
+    game = make_game(game_end="95:00")
+    assert extract.pass1_segments(game, 115 * 60) == [(0, 45 * 60), (50 * 60, 45 * 60)]
+    assert config.half_for(game, 94 * 60) == 2
+    assert config.half_for(game, 96 * 60) == 0
+    assert extract.pass1_segments(make_game(), 115 * 60)[1] == (50 * 60, 65 * 60)    # no whistle given

@@ -32,7 +32,7 @@ from src.detector import Detector
 
 MAX_WIDTH = 6500          # frames are never read wider than this
 TALL_ENOUGH = 60          # players taller than this (px) add nothing: read the film smaller
-MEASURE_VERSION = 5       # bump when tracking.observe changes, so old measurements are redone
+MEASURE_VERSION = 6       # bump when tracking.observe changes, so old measurements are redone
 BATCH_SIZE = 50           # log entries saved per "batch" (progress file counts these)
 
 

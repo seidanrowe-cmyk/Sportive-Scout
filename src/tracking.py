@@ -98,6 +98,7 @@ def clean_observations(observations):
 
 
 EDGE_M = 1.5                 # meters outside the lines that still count (throw-ins, corners)
+FAR_EDGE_M = 0.3             # the far side is strict: benches stand right behind that line
 
 
 def _only_on_pitch(obs):
@@ -110,7 +111,7 @@ def _only_on_pitch(obs):
         spots = camera.to_meters([(b[0] + b[2] / 2, b[1] + b[3] * bottom) for b in boxes],
                                  obs["view"], obs["place"], (obs["w"], obs["h"]))
         return [b for b, (x, y) in zip(boxes, spots)
-                if -EDGE_M <= x <= length + EDGE_M and -EDGE_M <= y <= width + EDGE_M]
+                if -EDGE_M <= x <= length + EDGE_M and FAR_EDGE_M <= y <= width + EDGE_M]
     return dict(obs, persons=inside(obs["persons"], 1.0), balls=inside(obs["balls"], 1.0))
 
 
@@ -221,7 +222,26 @@ def people(obs, model, spot, fit, analyzed_attacks="right"):
                 role, team = "goalkeeper", defends_right
         out.append({"team": team, "role": role, "xy": xy, "box": p[:4], "feet": feet,
                     "ppm": pitch.ppm_at(fit, feet[1]) if fit else None})
+    if spot:
+        _name_keeper(out, defends_left, lambda x: x)
+        _name_keeper(out, defends_right, lambda x: 100 - x)
     return out
+
+
+KEEPER_ALONE = 5             # a keeper stands this much (0-100) behind the last defender
+
+
+def _name_keeper(everyone, team, from_goal):
+    """Keepers often wear a color close to one of the kits. When no one was called this
+    end's keeper yet, it is whoever stands alone in front of the goal, behind the defense."""
+    if any(p["role"] == "goalkeeper" and p["team"] == team for p in everyone):
+        return
+    near = sorted((p for p in everyone if p["role"] == "player"), key=lambda p: from_goal(p["xy"][0]))
+    if len(near) < 2:
+        return
+    last, x, y = near[0], from_goal(near[0]["xy"][0]), near[0]["xy"][1]
+    if x < GOAL_AREA_X and 25 < y < 75 and from_goal(near[1]["xy"][0]) - x >= KEEPER_ALONE:
+        last["role"], last["team"] = "goalkeeper", team
 
 
 def find_spotter(obs, model, fit):
@@ -311,6 +331,7 @@ LINE_LABELS = {
             5: ["LM", "LCM", "CM", "RCM", "RM"]},
     "att": {1: ["ST"], 2: ["LS", "RS"], 3: ["LW", "ST", "RW"], 4: ["LW", "LS", "RS", "RW"]},
 }
+LINE_SIZES = {"def": range(3, 6), "mid": range(2, 6), "att": range(1, 4)}   # lines teams play in
 
 
 def to_team_view(xy, attacks):
@@ -323,28 +344,25 @@ def to_team_view(xy, attacks):
 def label_positions(spots, attacks):
     """Give each outfield player a position label from where they stand.
 
-    Needs FORMATION_MIN_PLAYERS of the team in view (the goalkeeper's kit is
-    different, so he is not among them). Players are split into a back,
-    middle and front line by the biggest gaps front-to-back, then named left
-    to right. Returns {"positions": [{"pos", "xy_screen"}], "shape": "4-3-3"}
-    (shape only when all 10 are in view) or None.
+    Needs FORMATION_MIN_PLAYERS of the team in view (goalkeepers are not among
+    them). Players are split into a back, middle and front line where the gaps
+    front-to-back are biggest, among the splits that make a real formation
+    (LINE_SIZES), then named left to right. Returns {"positions": [{"pos",
+    "xy_screen"}], "shape": "4-3-3"} (shape only when all 10 are in view) or None.
     """
-    if len(spots) < FORMATION_MIN_PLAYERS:
+    if not FORMATION_MIN_PLAYERS <= len(spots) <= 10:
         return None
     view = [to_team_view(s, attacks) for s in spots]
     order = sorted(range(len(view)), key=lambda i: view[i][0])
     xs = [view[i][0] for i in order]
-    gaps = sorted(range(1, len(xs)), key=lambda i: xs[i] - xs[i - 1], reverse=True)
-    cuts = sorted(gaps[:2])
-    lines = [order[:cuts[0]], order[cuts[0]:cuts[1]], order[cuts[1]:]]
-    if any(len(line) > 5 for line in lines[:2]) or len(lines[2]) > 4:
-        return None                                      # not a readable shape
+    sizes = [(d, m, len(xs) - d - m) for d in LINE_SIZES["def"] for m in LINE_SIZES["mid"]
+             if len(xs) - d - m in LINE_SIZES["att"]]
+    backs, mids, _ = max(sizes, key=lambda s: xs[s[0]] - xs[s[0] - 1]
+                         + xs[s[0] + s[1]] - xs[s[0] + s[1] - 1])
+    lines = [order[:backs], order[backs:backs + mids], order[backs + mids:]]
     out = []
     for name, line in zip(("def", "mid", "att"), lines):
-        labels = LINE_LABELS[name].get(len(line))
-        if not labels:
-            return None
-        for i, label in zip(sorted(line, key=lambda i: view[i][1]), labels):
+        for i, label in zip(sorted(line, key=lambda i: view[i][1]), LINE_LABELS[name][len(line)]):
             out.append({"pos": label, "xy_screen": [round(v, 1) for v in spots[i]]})
     shape = "-".join(str(len(l)) for l in lines) if len(spots) == 10 else None
     return {"positions": out, "shape": shape}

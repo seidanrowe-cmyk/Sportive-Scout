@@ -25,16 +25,25 @@ Coaches have no Claude Code or VS Code, so the app analyzes games itself
 (user's choice, Dec 2026: "Free tracking + optional API key"):
 - **Free, default:** Save and analyze runs (as a background job, `src/jobs.py`) `src/auto_analysis.py`: YOLOX-S
   (Apache 2.0, ONNX via onnxruntime, downloaded to models/) finds players and the
-  ball; `src/teams.py` splits teams by shirt color; `src/pitch.py` maps screen to
-  pitch (halfway line, else lean of pitch stripes/lines, player height for scale);
+  ball, `src/ball.py` looks again for a small ball alone on the grass;
+  `src/teams.py` splits teams by shirt color; `src/camera.py` maps screen to pitch by
+  laying a drawing of the pitch over the painted lines (`src/pitch.py` is the rougher
+  fallback for films whose lines can't be followed);
   `src/tracking.py` writes log entries + turnovers/presses. No shots: those come
   from games.yaml goal times or the optional close look.
-- Teams (user, Dec 2026: every player must get the right box): shirt colors are
+- Camera: where it stands is learned once per film (`camera.learn`, about a minute),
+  then each picture gets a view (pan, tilt, zoom, roll). Saved in
+  frames/GAME_ID/tracking/camera.json. A picture that can't be lined up is skipped,
+  never guessed.
+- Teams (user, Dec 2026: every player must get the right box): shirts in shadow are
+  brightened by how dark the grass beside them is, the coach's two kit colors pick the
+  two team groups (`teams.find_anchors`), shirt colors are
   grouped, shades of one kit (sun/shadow) are joined (`teams.join_shades`), and a
   frame may hold at most 3 "odd" shirts (`MAX_ODD_PER_FRAME`); the rest join the
   nearest team. Odd shirt near a goal end = that end's goalkeeper, else referee.
   People outside the touchlines (bench, stewards) are left out
-  (`pitch.touchlines`, `tracking.clean_observations`). Check picture: blue = analyzed
+  (`tracking.clean_observations`). Someone alone in front of the goal is the keeper
+  (`tracking._name_keeper`). Check picture: blue = analyzed
   team, red = other, yellow = referees, GK tag, white circle = ball.
 - **Optional:** with an Anthropic API key (Settings page, saved in git-ignored
   local_settings.yaml, or env/secrets `ANTHROPIC_API_KEY`), `src/claude_api.py`
@@ -70,7 +79,9 @@ Sportive-Scout/
   auto_analysis.py    # the Analyze button: video -> log (free tracking), close-look steps
   tracking.py         # one frame's measurements -> log entry; turnovers, presses
   detector.py         # YOLOX-S player/ball finder (onnxruntime, 6 tiles per frame)
-  pitch.py            # screen -> pitch position (grass, halfway line, line lean)
+  camera.py           # where the camera stands and looks, from the painted lines
+  ball.py             # second look for a ball only a few pixels wide
+  pitch.py            # grass, and the rougher screen -> pitch fallback
   teams.py            # teams by shirt color (k-means, matched to kit colors)
   claude_api.py       # optional: ApiAnalyzer, key-moment grids -> Claude
     aggregate.py        # logs -> team stats ("profiles")
@@ -95,7 +106,7 @@ Sportive-Scout/
     video_check.py      # is the video readable? plain-words reason if not (ffmpeg, broken download)
   local_settings.yaml   # last Browse folder, saved API key, on this computer (git-ignored)
   models/               # downloaded YOLOX-S model (git-ignored)
-  docs/                 # landing page (index.html + img/), served by GitHub Pages from /docs
+  docs/                 # landing page, written by `python -m src.web.export`; served by GitHub Pages
 ```
 
 ## games.yaml
@@ -104,7 +115,7 @@ Usually written by the app's "Add a film" page; can still be edited by hand. Sav
 `id`, `file` (a name in film/, or a full path to the video wherever it lives,
 such as a Google Drive folder; read in place via `config.video_path`), `team_analyzed` (us/opponent), `analyzed_team_name`, `other_team_name`,
 `kit_colors`, `attacking_direction` (screen side in the 1st half), `kickoff_time`,
-`first_half_end`, `second_half_start` (video times), `final_score`,
+`first_half_end`, `second_half_start`, `game_end` (video times), `final_score`,
 `goal_times` (list of `{time, team, position, how}`), `playoff`,
 `opponent_strength` (weaker/similar/stronger), `notes`.
 Pass 2 choices (optional): `focus` (list of shots, set_pieces, turnovers, pressing,
@@ -148,14 +159,12 @@ wants a close look at), `use_sound` (fast mode crowd-noise moments, default true
 coordinate flips, event teams, formation drawing). Run them after every change.
 
 ## Build status
-All stages built (extraction, logging, stats, insights, reports, interface), plus
-in-app analysis (free tracking + optional Claude close look). Tracking was tuned on
-two 30-second pro broadcast clips only; numbers marked GUESSES in src/pitch.py and
-src/tracking.py need checking on full games and high school film.
-Two versions: regular and fast (`--mode fast`: ~80-120 images per game instead of ~500).
-Pass 2 moments don't depend on crowd noise: coach focus areas, coach times and replays too.
-Next: test on real pro film — 5-minute extraction + logging test, user compares to film;
-then one full game in fast mode, checking the sound-based key moments against the film.
+All stages built. Tested start to finish through the website on one full high school
+game (U-High vs George Washington, Hudl auto-tracking camera, 1080p, 2 h 39 min film) and on
+two 30-second pro clips. Numbers marked GUESS are tuned on those films only: check them
+on other fields, cameras and kits. Known limits: a small ball is only seen in some of the
+moments (the camera's aim stands in for it), shirts in deep shadow can land on the wrong
+team, and shots can't be seen without goal times or the optional close look.
 
 ## The website
 - Looks: daylight canvas, ink text, pitch green, bib yellow only as a mark. CSS variables

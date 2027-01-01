@@ -57,6 +57,35 @@ def test_team_model_keeps_a_kit_in_shade_with_its_team():
     assert model.team_of(BLACK) is None
 
 
+def test_white_shirt_in_shadow_is_brightened_by_the_grass_beside_it():
+    frame = np.zeros((200, 200, 3), np.uint8)
+    frame[:] = (30, 50, 25)                        # grass in the shadow of a building
+    frame[60:120, 90:110] = (75, 75, 75)           # a white shirt there looks gray
+    lit_grass = [60, 100, 50]
+    assert min(teams.shirt_rgb(frame, (90, 60, 20, 60), lit_grass)) >= 145
+    assert max(teams.shirt_rgb(frame, (90, 60, 20, 60), [30, 50, 25])) == 75   # same light: unchanged
+
+
+def test_kit_colors_pick_the_teams_even_when_shade_makes_an_extra_group():
+    # White in sun, white in deep shade and maroon: shade white must not become the maroon team.
+    rng = np.random.default_rng(7)
+    noise = lambda base, n: np.clip(np.array(base) + rng.normal(0, 6, (n, 3)), 0, 255).astype(int).tolist()
+    shirts = noise([225, 225, 225], 200) + noise([120, 122, 128], 120) + noise([110, 35, 50], 200)
+    model = teams.TeamModel(shirts, "maroon shirts", "white shirts")
+    assert model.team_of([110, 35, 50]) == "analyzed_team"
+    assert model.team_of([120, 122, 128]) == "other_team"
+
+
+def test_someone_alone_in_front_of_goal_is_the_keeper():
+    player = lambda x, y=50: {"role": "player", "team": "other_team", "xy": (x, y)}
+    alone = [player(4), player(20), player(30)]
+    tracking._name_keeper(alone, "analyzed_team", lambda x: x)
+    assert (alone[0]["role"], alone[0]["team"]) == ("goalkeeper", "analyzed_team")
+    crowd = [player(4), player(6), player(30)]     # a corner: nobody stands alone
+    tracking._name_keeper(crowd, "analyzed_team", lambda x: x)
+    assert all(p["role"] == "player" for p in crowd)
+
+
 def test_label_frame_allows_only_a_few_odd_shirts():
     rng = np.random.default_rng(5)
     model = teams.TeamModel(_shirts(rng), "red shirts", "white shirts")
@@ -155,6 +184,13 @@ def test_label_positions_when_attacking_left():
     labels = {p["pos"]: p["xy_screen"] for p in out["positions"]}
     assert out["shape"] == "4-3-3"
     assert labels["LB"] == [80, 85]      # attacking left, their left is the screen's bottom
+
+
+def test_label_positions_always_gives_a_formation_teams_play():
+    # One defender far behind the rest: still a back line of at least three.
+    spots = [(5, 50), (25, 20), (26, 50), (27, 80), (40, 20), (41, 40), (42, 60), (43, 80),
+             (60, 40), (61, 60)]
+    assert tracking.label_positions(spots, "right")["shape"] == "4-4-2"
 
 
 def test_label_positions_needs_enough_players():

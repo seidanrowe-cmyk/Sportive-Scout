@@ -19,10 +19,13 @@ KIT_RGB = {
     "pink": (235, 130, 175), "gold": (200, 160, 60), "navy": (30, 40, 80),
     "blue": (40, 80, 170), "lime": (170, 230, 60), "sky blue": (120, 170, 220),
 }
-L_WEIGHT = 0.6          # lightness counts a bit less than hue (sun vs shadow)
-SHADE_L_WEIGHT = 0.3    # when asking "same shirt in other light?", lightness counts even less
-GROUPS = 6              # color groups first found; shades of one kit are joined after
+LIGHT_WEIGHT = 24       # how much "twice as bright" counts
+TINT_WEIGHT = 90        # how much a different tint counts
+SHADE_LIGHT = 0.6       # when asking "same shirt in other light?", brightness counts less
+GROUPS = 8              # color groups first found; shades of one kit are joined after
 SAME_KIT = 30           # groups closer than this (shade distance) are one kit (GUESS)
+ANCHOR_SHARE = 0.08     # a group must hold this share of all shirts to stand for a team
+MOST_BRIGHTENING = 3.0  # shirts in shadow are brightened at most this many times
 MAX_ODD_PER_FRAME = 3   # referee + linesman + a goalkeeper; more "odd" shirts = players
 
 
@@ -37,20 +40,38 @@ def shirt_color_name(kit_text):
     return None
 
 
-def to_lab(rgb, l_weight=L_WEIGHT):
-    """RGB (0-255, shape (..., 3)) -> weighted Lab, so distances match what eyes see."""
-    import cv2
-    arr = np.asarray(rgb, dtype=np.uint8).reshape(-1, 1, 3)
-    lab = cv2.cvtColor(arr, cv2.COLOR_RGB2LAB).reshape(-1, 3).astype(np.float32)
-    lab[:, 0] *= l_weight
-    return lab
+def features(rgb):
+    """RGB (0-255, shape (..., 3)) -> numbers whose distances say "different shirt".
+
+    Light and shadow multiply a color, so brightness is counted in doublings, and tint
+    (warm/cold, green/purple) as a share of the color's own brightness. That way a white
+    shirt seen from its shaded side is still nearer to white than to maroon.
+    """
+    c = np.asarray(rgb, np.float32).reshape(-1, 3)
+    r, g, b = c.T
+    most = c.max(axis=1) + 30                        # + 30: tint is unreliable in near-black
+    bright = np.log2(0.3 * r + 0.59 * g + 0.11 * b + 15)
+    return np.stack([LIGHT_WEIGHT * bright, TINT_WEIGHT * (r - b) / most,
+                     TINT_WEIGHT * (g - (r + b) / 2) / most], 1)
+
+
+def light_here(frame, box):
+    """How bright the grass beside a player's feet is (median green), or None."""
+    x, y, w, h = (int(round(v)) for v in box[:4])
+    rows = slice(max(0, y + int(0.6 * h)), y + int(1.15 * h))
+    sides = [frame[rows, max(0, x - w):max(0, x - 1)], frame[rows, x + w + 1:x + 2 * w + 1]]
+    px = np.concatenate([s.reshape(-1, 3) for s in sides]).astype(np.int16)
+    grass = px[(px[:, 1] > px[:, 0]) & (px[:, 1] > px[:, 2] + 8)]
+    return float(np.median(grass[:, 1])) if len(grass) >= 10 else None
 
 
 def shirt_rgb(frame, box, grass_rgb):
     """Median color of the shirt part of a player box, or None.
 
     Takes the upper body (15-45% down the box, the middle half across) and
-    drops pixels that look like the grass behind the player.
+    drops pixels that look like the grass behind the player. A player in the
+    shadow of a building is brightened as much as the grass beside them is
+    darker than the rest, so a white shirt stays white.
     """
     x, y, w, h = (int(round(v)) for v in box[:4])
     y0, y1 = y + int(0.15 * h), y + int(0.45 * h)
@@ -63,16 +84,23 @@ def shirt_rgb(frame, box, grass_rgb):
         patch = patch[dist > 60]
     if len(patch) < 4:
         return None
-    return [int(v) for v in np.median(patch, axis=0)]
+    color = np.median(patch, axis=0)
+    light = light_here(frame, box) if grass_rgb is not None else None
+    if light:
+        color = np.minimum(255, color * np.clip(grass_rgb[1] / max(light, 1), 1.0, MOST_BRIGHTENING))
+    return [int(v) for v in color]
 
 
 def grass_color(frame, mask, scale):
-    """Typical grass color in this frame (median of grass pixels)."""
+    """Typical color of well-lit grass in this frame (the brighter half's middle)."""
     import cv2
     h, w = mask.shape
     small = cv2.resize(frame, (w, h), interpolation=cv2.INTER_AREA)
     pixels = small[mask]
-    return [int(v) for v in np.median(pixels, axis=0)] if len(pixels) else None
+    if not len(pixels):
+        return None
+    bright = pixels[pixels[:, 1] >= np.median(pixels[:, 1])]
+    return [int(v) for v in np.median(bright, axis=0)]
 
 
 def kmeans(points, k, iters=25, seed=0):
@@ -107,23 +135,42 @@ def best_kmeans(points, k, tries=4):
     return best[1], best[2]
 
 
-def join_shades(centers, sizes):
-    """Join color groups that are one kit in sun and shade. Returns a list of
-    kits, each a list of group numbers, biggest kit first."""
-    shade = centers.copy()
-    shade[:, 0] *= SHADE_L_WEIGHT / L_WEIGHT
+def join_shades(centers, sizes, anchors=()):
+    """Join color groups that are one kit in sun and shade. Returns a list of kits, each a
+    list of group numbers, biggest kit first. `anchors`: two groups known to be the two
+    teams; they come first and are never joined with each other."""
+    shade = centers * [SHADE_LIGHT, 1, 1]
     kits = [[i] for i in range(len(centers))]
 
     def middle(kit):                    # size-weighted center, so shades don't chain
         weights = np.array([sizes[i] for i in kit], dtype=float) + 1e-9
         return (shade[kit] * weights[:, None]).sum(0) / weights.sum()
+
+    def apart(a, b):
+        if sum(i in anchors for i in kits[a] + kits[b]) > 1:
+            return np.inf
+        return np.linalg.norm(middle(kits[a]) - middle(kits[b]))
     while len(kits) > 1:
-        gap, a, b = min((np.linalg.norm(middle(kits[a]) - middle(kits[b])), a, b)
+        gap, a, b = min((apart(a, b), a, b)
                         for a in range(len(kits)) for b in range(a + 1, len(kits)))
         if gap >= SAME_KIT:
             break
         kits[a] += kits.pop(b)
-    return sorted(kits, key=lambda kit: -sum(sizes[i] for i in kit))
+    return sorted(kits, key=lambda kit: (not any(i in anchors for i in kit),
+                                         -sum(sizes[i] for i in kit)))
+
+
+def find_anchors(centers, sizes, names):
+    """The two color groups closest to the kit colors the coach picked, or ()."""
+    if not all(names) or names[0] == names[1]:
+        return ()
+    shade = [SHADE_LIGHT, 1, 1]
+    ref = features([KIT_RGB[n] for n in names])
+    big = [i for i in range(len(centers)) if sizes[i] >= ANCHOR_SHARE * sum(sizes)]
+    cost = {(i, j): np.linalg.norm((centers[i] - ref[0]) * shade)
+            + np.linalg.norm((centers[j] - ref[1]) * shade)
+            for i in big for j in big if i != j}
+    return min(cost, key=cost.get) if cost else ()
 
 
 class TeamModel:
@@ -131,18 +178,19 @@ class TeamModel:
 
     1. All shirt colors fall into a few color groups (k-means).
     2. Groups that are the same shirt in sun and in shade are joined into kits.
-    3. The two biggest kits are the teams; the coach's kit colors say which is
-       which. Any other kit is "odd": referees, goalkeepers.
+    3. The kits closest to the colors the coach picked are the teams (without
+       colors: the two biggest). Any other kit is "odd": referees, goalkeepers.
     4. In one frame at most MAX_ODD_PER_FRAME people can be odd (one referee,
        a linesman, a goalkeeper). If more look odd, the ones closest to a team
        color join that team: they are players in strange light.
     """
 
     def __init__(self, shirt_colors, analyzed_kit, other_kit):
-        lab = to_lab(shirt_colors)
+        lab = features(shirt_colors)
         centers, labels = best_kmeans(lab, GROUPS)
         sizes = np.bincount(labels, minlength=len(centers))
-        kits = join_shades(centers, sizes)
+        names = [shirt_color_name(analyzed_kit), shirt_color_name(other_kit)]
+        kits = join_shades(centers, sizes, find_anchors(centers, sizes, names))
         if len(kits) < 2:                       # only one kit seen: split the biggest groups
             order = list(np.argsort(-sizes))
             kits = [[order[0]], order[1:]]
@@ -170,7 +218,7 @@ class TeamModel:
         if not all(names) or names[0] == names[1]:
             return {"analyzed_team": k0, "other_team": k1}      # can't tell: a guess
         c0, c1 = (lab[np.isin(labels, k)].mean(axis=0) for k in two_kits)
-        ref = to_lab([KIT_RGB[n] for n in names])
+        ref = features([KIT_RGB[n] for n in names])
         straight = np.linalg.norm(c0 - ref[0]) + np.linalg.norm(c1 - ref[1])
         swapped = np.linalg.norm(c1 - ref[0]) + np.linalg.norm(c0 - ref[1])
         if straight <= swapped:
@@ -184,7 +232,7 @@ class TeamModel:
 
     def _nearest(self, shirt):
         """(kit of the nearest color group, nearest team, distance to that team)."""
-        lab = to_lab([shirt])[0]
+        lab = features([shirt])[0]
         group = int(np.argmin(np.linalg.norm(self.centers - lab, axis=1)))
         dists = {t: float(np.linalg.norm(c - lab)) for t, c in self.team_centers.items()}
         team = min(dists, key=dists.get)
