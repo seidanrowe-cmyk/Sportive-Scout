@@ -427,3 +427,37 @@ def test_send_close_looks_stops_at_the_price_shown(tmp_path, monkeypatch):
     assert 0 < len(sent) < auto_analysis.MAX_CLOSE_LOOKS
     assert cost <= auto_analysis.max_close_look_cost()
     assert result["sent"] == len(sent)
+
+
+def test_claude_can_watch_the_whole_game_or_just_near_the_goals(tmp_path, monkeypatch):
+    monkeypatch.setattr(config, "LOGS_DIR", tmp_path / "logs")
+    monkeypatch.setattr(extract, "video_duration", lambda path: 6000)
+    monkeypatch.setattr(extract, "pass2_windows", lambda *a, **k: [
+        {"start": 100.0, "end": 117.0, "why": ["goal"]}])
+    monkeypatch.setattr(auto_analysis.moments, "near_goal", lambda log: [
+        {"start": 110, "end": 130}, {"start": 300, "end": 380}])
+    game = make_game("auto4")
+    whole = auto_analysis.look_windows(game, "all")
+    for (start, length) in extract.pass1_segments(game, 6000):      # no gaps, no overlaps
+        mine = [w for w in whole if start <= w["start"] < start + length]
+        assert mine[0]["start"] == start and abs(mine[-1]["end"] - (start + length)) < 0.2
+        assert all(abs(a["end"] - b["start"]) < 0.01 for a, b in zip(mine, mine[1:]))
+        assert all(w["end"] - w["start"] <= auto_analysis.LOOK_SECONDS + 0.2 for w in mine)
+    near = auto_analysis.look_windows(game, "near")
+    assert near[0] == {"start": 100.0, "end": 130.0, "why": ["goal", "near_goal"]}
+    assert len(near) == 4                                           # 80 seconds is three looks
+    costs = [auto_analysis.max_close_look_cost(w) for w in ("key", "near", "all")]
+    assert costs == sorted(costs)
+
+
+def test_real_spending_also_counts_toward_the_price_limit(tmp_path, monkeypatch):
+    many = [{"start": float(i * 40), "end": float(i * 40 + 20), "why": ["sound"]} for i in range(10)]
+    _, analyzer = _fake_pass2(tmp_path, monkeypatch, {"now": many})
+    game = make_game("auto5")
+    auto_analysis.prepare_close_looks(game)
+    sent = []
+    monkeypatch.setattr(claude_api, "ApiAnalyzer", lambda key: type(
+        "A", (), {"spent": lambda self: 1.0 * len(sent)})())       # far dearer than estimated
+    monkeypatch.setattr(analyzer, "save_batch", lambda g, p, b, api: sent.append(b))
+    result = auto_analysis.send_close_looks(game, "sk-test", lambda s, t: None)
+    assert len(sent) == 4 and result["reached"] == 4                # $3.44 is the limit

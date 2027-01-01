@@ -28,18 +28,19 @@ def tell(stats):
     shots = [s for s in stats["shots"] if s.get("video_seconds") is not None]
     goals = [s for s in shots if s.get("outcome") == "goal"]
     counted = stats["shots_counted"] or stats["close_looks"]
-    final = moments.score(game)
+    final, off = moments.score(game), moments.against_score(game, goals) or (0, 0)
     story = {"game_id": stats["game_id"], "names": names, "goals": _goals(goals, names),
-             "final": final or (sum(g["team"] == OURS for g in goals),
-                                sum(g["team"] == THEIRS for g in goals)),
-             "missing": max(0, sum(final) - len(goals)) if final else 0,
+             "final": final or (goals and (sum(g["team"] == OURS for g in goals),
+                                           sum(g["team"] == THEIRS for g in goals))) or None,
+             "score_typed": bool(final),     # without it nobody can tell if a goal is missing
+             "missing": off[0], "extra": off[1],
              "likely": sum(bool(g.get("likely")) for g in goals),
              "shots_counted": counted, "shots": shots, "flow": flow(stats),
              "numbers": _numbers(stats, game, shots, counted),
              "starts": _starts(shots) if counted else [],
              "set_pieces": _set_pieces(stats["events"], shots),
              "players": _players(stats["events"] + shots)}
-    if story["missing"]:                     # half a story would read like the whole one
+    if story["missing"] or story["extra"]:                     # half a story would read like the whole one
         story["numbers"], story["headline"] = story["numbers"][1:], ""
     else:
         story["headline"] = _headline(story, game)

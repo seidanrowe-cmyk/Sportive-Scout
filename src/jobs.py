@@ -100,7 +100,7 @@ class Jobs:
                 job.update(done)
 
 
-def analyze(game_id, progress, mode="fast", minutes=None, claude_key=None):
+def analyze(game_id, progress, mode="fast", minutes=None, claude_key=None, watch="key"):
     """The whole analysis of one game: free tracking, then (with a key) Claude's look
     at the key moments. Returns a note for the coach, or None."""
     game = config.get_game(config.load_config(config.GAMES_FILE), game_id)
@@ -110,19 +110,19 @@ def analyze(game_id, progress, mode="fast", minutes=None, claude_key=None):
     if not claude_key:
         return None
     return claude_step(game, claude_key,
-                       lambda share, text: progress(0.8 + 0.2 * share, text))
+                       lambda share, text: progress(0.8 + 0.2 * share, text), watch)
 
 
-def claude_step(game, key, progress):
+def claude_step(game, key, progress, watch="key"):
     """Claude's look at the key moments. A problem here never loses the free
     analysis: it comes back as a sentence to show next to the report."""
     progress(0.0, "Finding the key moments")
     try:
-        found = auto_analysis.prepare_close_looks(game)
+        found = auto_analysis.prepare_close_looks(game, watch)
         if not found["moments"]:
             return ("Claude had no key moments to look at. Add the goal times to this game to "
                     "give it some.")
-        result = auto_analysis.send_close_looks(game, key, progress)
+        result = auto_analysis.send_close_looks(game, key, progress, watch)
     except auto_analysis.Stopped:
         raise
     except claude_api.ApiKeyProblem as err:
@@ -130,4 +130,8 @@ def claude_step(game, key, progress):
     except Exception as err:
         return (f"The free analysis is done, but Claude's part stopped: {err}. Analyze again to "
                 "retry; finished moments are kept and not paid for twice.")
-    return f"Claude looked at {result['sent']} key moments (about ${result['spent']:.2f})."
+    left = ""
+    if result["reached"] < result["moments"]:
+        left = (f" It stopped at the price limit, with {result['moments'] - result['reached']} "
+                "moments not looked at.")
+    return f"Claude looked at {result['sent']} moments (about ${result['spent']:.2f}).{left}"

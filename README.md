@@ -25,7 +25,7 @@ python -m pytest                      # the tests
 | Films | Every film you added, and the two teams of the next game |
 | Add a film | Pick the film, the shirts, kickoff and halftime on real stills, the goals |
 | A film | Progress, a check picture with a box around every player, fix or delete |
-| Mark moments | Play the film, check the goals it found, mark shots, corners and free kicks |
+| Mark moments | Play the film, check the goals it found, watch every time players were near a goal, mark shots, corners and free kicks |
 | Report | Three takeaways and a drill, the story of the game, a page per team, the game plan, a PDF to print |
 | Sample | The same report with made-up teams |
 | Settings | The optional Anthropic key |
@@ -44,7 +44,7 @@ site. One film of two teams gives both of them a report.
 - **Lost balls and presses:** it makes a note of likely ones to look at closer, but on film
   too few were real, so they stay out of the report unless you or Claude saw them.
 - **Can't see:** shots, crosses, set pieces, shirt numbers. Goals are found from
-  the kickoff that follows each one (all 6 on the high school film below, none wrong) and wait for your yes
+  the kickoff that follows each one (11 of 12 on two high school films, none wrong; the 12th it asks about) and wait for your yes
   or no. The rest comes from what you mark on film, or the optional Claude close look.
 
 How accurate, checked on one full high school game (U-High vs George Washington, an
@@ -86,7 +86,8 @@ pick `main` and `/docs`, then **Save**. It appears at
 ## How closely it looks
 Every version watches the **whole game**:
 - **Close (the default):** every 2 seconds. Over an hour for a full game on a 4-core computer.
-  On the test game it found all 6 goals by itself and nothing that wasn't a goal.
+  On two full games it found 11 of 12 goals by itself and nothing that wasn't a goal. On the
+  second game it only got 3 of 6 until we fixed what it missed, so always type the final score.
 - **Fast:** every 8 seconds, about 20 minutes. Found 5 of the 6. Looking closer later keeps
   what was already watched.
 - **Regular:** every 4 seconds, for the command line (`--mode regular`).
@@ -102,8 +103,9 @@ of them (in games.yaml):
 | Crowd noise (`use_sound`) | fast | Loud spikes in the sound. Skipped by itself if the film has no sound or is muted; turn it off for film with music over it |
 | Replays | fast | A long run of close-ups/replays right after live play usually means the broadcast is replaying something. Works with no sound |
 
-The close look needs an API key. The app caps it at 40 moments per game and shows the
-price first (about 3-5 cents per moment with Claude Opus 5.5).
+The close look needs an API key. You pick how much Claude sees, and the app stops at the
+price it shows first: key moments (at most $3.44 a game), every time players are near a goal
+(at most $11.18), or the whole game (at most $17.20). Prices are worked out for Claude Opus 5.5.
 
 ## How it works
 | Step | File | What it does |

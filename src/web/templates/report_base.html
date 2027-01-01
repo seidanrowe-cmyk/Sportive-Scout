@@ -1,6 +1,10 @@
 {% extends "base.html" %}
 {% block title %}{{ us.team }} vs {{ them.team }}{% endblock %}
 {% macro moments(items) %}{% if items %}<p class="moments"><span>On film</span>{% for m in items[:6] %}{% if source == 'report' and m.game %}<button type="button" data-play="{{ m.game }}" data-t="{{ secs(m.time) }}">{{ m.time }}</button>{% else %}<b>{{ m.time }}</b>{% endif %}{% endfor %}</p>{% endif %}{% endmacro %}
+{% macro goal_check(s) %}{% if s.missing or s.extra or not s.score_typed %}<p class="banner">
+{%- if s.missing %}<b>This report is missing {{ 'a goal' if s.missing == 1 else s.missing ~ ' goals' }}.</b> The final score is {{ s.final[0] }}–{{ s.final[1] }}, and {{ s.goals|length or 'none' }} {{ 'was' if s.goals|length == 1 else 'were' }} found on film. <a href="{{ url_for('mark', game_id=s.game_id) }}#watch">Find {{ 'it' if s.missing == 1 else 'them' }}</a>
+{%- elif s.extra %}<b>More goals were found than the final score has.</b> One of them may not be a goal. <a href="{{ url_for('mark', game_id=s.game_id) }}">Check them on film</a>
+{%- else %}<b>Is every goal here?</b> Type the final score and the app will tell you if one is missing. <a href="{{ url_for('mark', game_id=s.game_id) }}#score">Add the score</a>{% endif %}</p>{% endif %}{% endmacro %}
 {% macro strength(e) %}<span class="ev {{ e|replace(' ', '-') }}">{{ e }}</span>{% endmacro %}
 {% block main %}
 <div class="report-head">

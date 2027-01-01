@@ -103,7 +103,9 @@ def game_stats(game, logs_dir=config.LOGS_DIR, mirrored=False):
         "frames_wide": len(wide),
         # The free tracking can't see shots. Counting them (and saying there were
         # few) only makes sense when something that can see them watched it all.
-        "shots_counted": bool(scan) and (bool(game.get("all_shots_marked"))
+        # Nor when goals are missing: then the shots are too.
+        "shots_counted": bool(scan) and not _goals_missing(game, log)
+                                    and (bool(game.get("all_shots_marked"))
                                          or all(e.get("source_detail") != "tracking" for e in scan)),
         "close_looks": len(_pass2_windows(log)),
         "minutes_covered": sum(covers(e) for e in scan) / 60,
@@ -183,11 +185,18 @@ def _add_frame(stats, e):
 HINTS = ("turnover", "press")
 
 
+def _goals_missing(game, log):
+    """Is the typed final score higher than the goals known so far?"""
+    off = moments.against_score(game, game["goal_times"] + moments.unchecked_goals(game, log))
+    return bool(off and off[0])
+
+
 def _collect_events(game, log):
     """Every event with its time and place. Pass 2 replaces Pass 1 inside its windows."""
     windows = _pass2_windows(log)
     events = []
-    seen_goals = set()
+    seen_goals = []
+    refused = [config.parse_time(t) for t in game.get("not_goals") or []]
     for e in log:
         if e["half"] not in (1, 2):
             continue
@@ -203,10 +212,11 @@ def _collect_events(game, log):
             if ev["type"] == "goal":
                 ev["type"], ev["outcome"] = "shot", "goal"
             if ev["type"] == "shot" and ev.get("outcome") == "goal":
-                key = (ev.get("team"), e["timestamp"])
-                if key in seen_goals:
+                t = e["video_seconds"]
+                if (any(team == ev.get("team") and abs(t - s) <= moments.SAME_GOAL for team, s in seen_goals)
+                        or any(abs(t - r) < 5 for r in refused)):
                     continue
-                seen_goals.add(key)
+                seen_goals.append((ev.get("team"), t))
             ev.update({
                 "game_id": game["id"],
                 "timestamp": e["timestamp"],
@@ -235,7 +245,10 @@ def _shots_with_yaml_goals(game, events):
     games.yaml goals can say `team`, `position` and `how` so a goal is never lost.
     """
     shots = [e for e in events if e["type"] == "shot"]
+    seen = [{"seconds": s["video_seconds"]} for s in shots if s.get("outcome") == "goal"]
     for likely in moments.open_goals(game, events):
+        if moments.matches_seen(likely, seen):
+            continue
         t = config.parse_time(likely["at"])
         shots.append({"type": "shot", "team": likely["team"], "outcome": "goal", "likely": True,
                       "position": "unknown", "build_up": "unknown", "game_id": game["id"],
@@ -356,7 +369,7 @@ def team_profile(cfg, team_name, logs_dir=config.LOGS_DIR):
         if len(average_positions(profile[key])) > 11:     # films with different formations:
             profile[key] = max((s[key] for s in per_game),          # draw the one seen most
                                key=lambda spots: sum(map(len, spots.values())))
-    events = [e for s in per_game for e in s["events"] if e["type"] not in ("shot", "likely_goal")]
+    events = [e for s in per_game for e in s["events"] if e["type"] not in ("shot", "likely_goal", "maybe_goal")]
     shots = [e for s in per_game for e in s["shots"]]
     profile["events_for"] = [e for e in events if e.get("team") == "analyzed_team"]
     profile["events_against"] = [e for e in events if e.get("team") == "other_team"]

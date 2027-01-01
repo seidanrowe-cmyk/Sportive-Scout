@@ -166,9 +166,8 @@ def game_state(app, game):
 
 
 def likely_goals(game):
-    """Goals the tracking thinks it found that nobody has checked yet."""
-    log = load_log(game["id"])
-    return moments.open_goals(game, [e for entry in log for e in entry.get("events", [])])
+    """Goals found on film that nobody has checked yet."""
+    return moments.unchecked_goals(game, load_log(game["id"]))
 
 
 STATUS_WORDS = {"waiting": "Waiting", "running": "Watching", "stopping": "Stopping",
@@ -250,15 +249,16 @@ def _pages(app):
         cfg = load()
         game = find_game(cfg, game_id)
         check = auto_analysis.tracking_dir(game_id) / "team_check.jpg"
-        m = cfg["matchup"]
+        m, likely = cfg["matchup"], likely_goals(game)
         in_matchup = all(any(same_team(t, n) for n in m.values())
                          for t in (game["analyzed_team_name"], game["other_team_name"]))
         return render_template(
-            "film.html", likely=len(likely_goals(game)), marked=len(moments.marked(game)), game=game, state=game_state(app, game), in_matchup=in_matchup,
+            "film.html", likely=len(likely), total=moments.score(game),
+            off=moments.against_score(game, game["goal_times"] + likely), marked=len(moments.marked(game)), game=game, state=game_state(app, game), in_matchup=in_matchup,
             shirts=(forms.shirt(game["kit_colors"].get("analyzed_team")),
                     forms.shirt(game["kit_colors"].get("other_team"))),
             swatch=dict(forms.SWATCHES), key=bool(api_key()),
-            claude_cost=auto_analysis.max_close_look_cost(),
+            costs=_claude_costs(),
             check=int(check.stat().st_mtime) if check.exists() else None,
             format_time=config.format_time, saved=request.args.get("saved"))
 
@@ -272,14 +272,18 @@ def _pages(app):
                 games_store.update_game(game_id, fields, config.GAMES_FILE)
                 return redirect(url_for("mark", game_id=game_id))
             values.update({k: request.form.get(k, "") for k in values})
-        known, total = len(game["goal_times"]), moments.score(game)
         likely = likely_goals(game)
+        log = load_log(game_id)
+        stretches = moments.near_goal(log)
         return render_template(
-            "mark.html", game=game, problem=problem, v=values, likely=likely, known=known,
+            "mark.html", game=game, problem=problem, v=values, likely=likely, maybe=moments.maybe_goals(game, log), clock=config.format_time,
+            total=moments.score(game), off=moments.against_score(game, game["goal_times"] + likely),
+            stretches=stretches, watch_minutes=round(moments.minutes_of(stretches)),
+            set_pieces=sum(s["set_piece"] for s in stretches),
+            play_minutes=round(sum(e.get("covers_seconds") or 0 for e in log if e.get("half")) / 60),
             names={"analyzed_team": game["analyzed_team_name"], "other_team": game["other_team_name"]},
             marked=moments.marked(game), types=moments.TYPES, outcomes=moments.OUTCOMES,
             how=moments.HOW, sides=moments.SIDES, pitch=pitch_svg.blank(),
-            left=max(0, sum(total) - known - len(likely)) if total else 0,
             start=int(game["kickoff_s"] or 0), film_found=config.video_path(game).is_file(),
             ), 422 if problem else 200
 
@@ -344,7 +348,7 @@ def _pages(app):
                 games_store.save_local_setting("anthropic_api_key", key, config.LOCAL_SETTINGS_FILE)
             return redirect(url_for("settings"))
         return render_template("settings.html", key=bool(api_key()),
-                               claude_cost=auto_analysis.max_close_look_cost(),
+                               costs=_claude_costs(),
                                reader_problem=video_check.missing_ffmpeg())
 
     def _form_page(cfg, values, found, length=None, game=None):
@@ -352,14 +356,20 @@ def _pages(app):
                                swatches=forms.SWATCHES, positions=forms.POSITIONS, how=forms.HOW,
                                teams=games_store.team_names(cfg["games"]),
                                length=length, key=bool(api_key()),
-                               claude_cost=auto_analysis.max_close_look_cost())
+                               costs=_claude_costs())
 
 
 def _run_options(form):
     mode = form.get("mode") if form.get("mode") in extract.MODES else "close"
     minutes = 5 if form.get("quick") else None
     key = api_key() if form.get("claude") and not minutes else None
-    return {"mode": mode, "minutes": minutes, "claude_key": key}
+    watch = form.get("watch") if form.get("watch") in auto_analysis.WATCH else "key"
+    return {"mode": mode, "minutes": minutes, "claude_key": key, "watch": watch}
+
+
+def _claude_costs():
+    """The most each choice can cost, shown before anything is sent."""
+    return {k: auto_analysis.max_close_look_cost(k) for k in auto_analysis.WATCH}
 
 
 def _form_problems(app, values):

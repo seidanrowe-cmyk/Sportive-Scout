@@ -195,6 +195,17 @@ def frame_entry(obs, model, timestamp, analyzed_attacks="right"):
     return entry
 
 
+def where_they_stood(entry):
+    """Everybody seen in one moment, goalkeepers too: {team: [[x, y]]}, each team as it
+    attacks (its own goal at 0). Unlike the labelled positions, which wait for a nearly
+    complete team, this is there for every wide moment. Used to spot kickoffs and crowds."""
+    sides = {"analyzed_team": entry["_attacks"]}
+    sides["other_team"] = "left" if entry["_attacks"] == "right" else "right"
+    return {team: [[round(v) for v in to_team_view(p["xy"], side)]
+                   for p in entry.get("_players") or [] if p["team"] == team]
+            for team, side in sides.items()}
+
+
 GOAL_AREA_X = 17             # odd shirt this close (0-100) to a goal end = its goalkeeper
 
 

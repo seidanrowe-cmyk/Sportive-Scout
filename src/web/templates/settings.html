@@ -6,8 +6,8 @@
   {% if reader_problem %}<p class="banner" role="alert">{{ reader_problem }}</p>{% endif %}
   <section>
     <h2>Claude, for a closer look</h2>
-    <p>Sportive Scout works for free without this. With a key from Anthropic, Claude also looks at the key moments of each film and picks out shots, set pieces and how chances started.</p>
-    <p>It costs at most ${{ '%.2f'|format(claude_cost) }} a film, charged by Anthropic to your key. Only stills from those moments are sent, never the whole film.</p>
+    <p>Sportive Scout works for free without this. With a key from Anthropic, Claude also looks at stills from the film and picks out shots, set pieces and how chances started.</p>
+    <p>Anthropic charges your key. You choose how much Claude sees each time: the key moments (at most ${{ '%.2f'|format(costs.key) }} a film), every time players are near a goal (at most ${{ '%.2f'|format(costs.near) }}) or the whole game (at most ${{ '%.2f'|format(costs.all) }}). Only stills are sent, never the video.</p>
     <form method="post">
       {% if key %}
       <p class="banner good">A key is saved on this computer.</p>

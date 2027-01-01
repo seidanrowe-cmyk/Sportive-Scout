@@ -6,4 +6,5 @@
     <label class="check"><input type="radio" name="mode" value="fast"><span>Every 8 seconds. About 20 minutes for a full game, and you can look closer later</span></label>
   </fieldset>
 </details>
-{% if key %}<label class="check"><input type="checkbox" name="claude" checked><span>Have Claude look closely at the key moments (at most ${{ '%.2f'|format(claude_cost) }}, charged to your key)</span></label>{% endif %}
+{% if key %}<fieldset class="claude"><label class="check"><input type="checkbox" name="claude" checked><span>Have Claude look at the film too, charged to your key</span></label>
+<label>How much of it<select name="watch"><option value="key">Key moments, at most ${{ '%.2f'|format(costs.key) }}</option><option value="near">Every time players are near a goal, at most ${{ '%.2f'|format(costs.near) }}</option><option value="all">The whole game, at most ${{ '%.2f'|format(costs.all) }}</option></select></label></fieldset>{% endif %}
