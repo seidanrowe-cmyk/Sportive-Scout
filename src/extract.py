@@ -198,6 +198,7 @@ def _cell_info(game, cell, frame):
 def pass1_segments(game, duration, minutes=None):
     """The (start, length) stretches of video to scan: each half, no break."""
     kickoff = game["kickoff_s"]
+    duration = min(duration, game.get("game_end_s") or duration)
     if minutes:
         return [(kickoff, min(minutes * 60, duration - kickoff))]
     second = game["second_half_start_s"]

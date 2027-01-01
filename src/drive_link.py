@@ -9,6 +9,7 @@ signed in to the coach's Google account.
 """
 import re
 from pathlib import Path
+from urllib.parse import unquote
 
 from src import config, video_check
 from src.games_store import VIDEO_TYPES
@@ -44,6 +45,24 @@ def list_folder_videos(folder_id):
     return sorted(videos, key=lambda v: v["name"].lower())
 
 
+def drive_name(file_id):
+    """The film's real name on Google Drive, or None when Drive won't say. Asks for just
+    the first byte. (Left to itself, gdown names a big film "download?id=...".)"""
+    import requests
+    try:
+        reply = requests.get("https://drive.usercontent.google.com/download", stream=True,
+                             params={"id": file_id, "export": "download", "confirm": "t"},
+                             headers={"Range": "bytes=0-0"}, timeout=20)
+        found = reply.headers.get("Content-Disposition", "")
+        reply.close()
+    except requests.RequestException:
+        return None
+    plain = re.search(r'filename="([^"]+)"', found)
+    full = re.search(r"filename\*=UTF-8''([^;]+)", found)
+    name = unquote(full.group(1)) if full else plain.group(1) if plain else ""
+    return re.sub(r'[\\/:*?"<>|]', "_", name).strip(". ") or None
+
+
 def download_video(file_id, film_dir=config.FILM_DIR, progress=None):
     """Download one Drive video into film/ and return its file name.
 
@@ -52,8 +71,12 @@ def download_video(file_id, film_dir=config.FILM_DIR, progress=None):
     """
     import gdown
     film_dir.mkdir(parents=True, exist_ok=True)
+    known = drive_name(file_id)
+    if known and Path(known).suffix.lower().lstrip(".") not in VIDEO_TYPES:
+        raise DriveError(f"That link is for {known}, which isn't a video.")
+    target = str(film_dir / known) if known else str(film_dir) + "/"
     try:
-        saved = gdown.download(id=file_id, output=str(film_dir) + "/", quiet=True,
+        saved = gdown.download(id=file_id, output=target, quiet=True,
                                resume=True, progress=progress)
     except Exception as error:
         raise DriveError(_explain(error)) from error
@@ -61,7 +84,11 @@ def download_video(file_id, film_dir=config.FILM_DIR, progress=None):
         raise DriveError(NOT_SHARED)
     name = Path(saved).name
     if Path(name).suffix.lower().lstrip(".") not in VIDEO_TYPES:
-        raise DriveError(f"That link is for {name}, which isn't a video.")
+        # Big files can arrive under a made-up name ("download?id=..."). If it plays, keep it.
+        if "?" not in name or video_check.video_problem(film_dir / name):
+            raise DriveError(f"That link is for {name}, which isn't a video.")
+        name = f"Drive film {file_id[:6]}.mp4"
+        Path(saved).replace(film_dir / name)
     if video_check.missing_ffmpeg():          # can't check it; the Analyze step will say why
         return name
     problem = video_check.video_problem(film_dir / name)
@@ -78,12 +105,12 @@ class DriveError(Exception):
 
 BUSY = ("Google Drive is limiting downloads of this video right now. This happens a lot "
         "with big game films, even when the sharing is set up right. The quickest fix: open "
-        "the video in Google Drive in your browser, click Download, then in step 1 choose "
-        "**Pick it from this computer** and pick the downloaded file. Or try this button again "
+        "the video in Google Drive in your browser, click Download, then come "
+        "back here and pick the downloaded file from the list. Or try this button again "
         "later (Google says it can take up to 24 hours).")
 
 USE_BROWSER = ("You can still get it another way: open the video in Google Drive in your "
-               "browser, click Download, then in step 1 choose **Pick it from this computer** and "
+               "browser, click Download, then come back here and "
                "pick the downloaded file.")
 
 

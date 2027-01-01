@@ -1,10 +1,10 @@
 """Opens the computer's normal "choose a file" window to pick a game video.
 
-Streamlit runs in a web page, and a web page is never told where a file is on
+The app is a web page, and a web page is never told where a file is on
 the computer. But when the app runs on the coach's own computer, Python can
 open the computer's own file window (Finder on a Mac, File Explorer on
 Windows). It is opened in a separate small Python process, because a Mac only
-lets the main part of a program open windows, and Streamlit isn't that part.
+lets the main part of a program open windows, and the web server isn't that part.
 
 Run alone for a quick check:  python -m src.file_picker
 """

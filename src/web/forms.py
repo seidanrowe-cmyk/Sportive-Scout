@@ -22,7 +22,7 @@ def shirt(kit_text):
 def blank(our_team=""):
     return {"file": "", "mine": "yes", "team": our_team, "other": "", "team_shirt": "",
             "other_shirt": "", "direction": "", "kickoff_time": "", "first_half_end": "",
-            "second_half_start": "", "final_score": "", "opponent_strength": "similar",
+            "second_half_start": "", "game_end": "", "final_score": "", "opponent_strength": "similar",
             "playoff": False, "notes": "", "goals": []}
 
 
@@ -36,6 +36,7 @@ def from_game(game):
             "kickoff_time": str(game.get("kickoff_time") or ""),
             "first_half_end": str(game.get("first_half_end") or ""),
             "second_half_start": str(game.get("second_half_start") or ""),
+            "game_end": str(game.get("game_end") or ""),
             "final_score": str(game.get("final_score") or ""),
             "opponent_strength": game.get("opponent_strength", "similar"),
             "playoff": bool(game.get("playoff")), "notes": game.get("notes") or "",
@@ -90,7 +91,7 @@ def problems(v, length=None):
         out["direction"] = "Pick the side they attack in the first half."
     last = -1.0
     for key, name in (("kickoff_time", "Kickoff"), ("first_half_end", "The end of the first half"),
-                      ("second_half_start", "The second-half kickoff")):
+                      ("second_half_start", "The second-half kickoff"), ("game_end", "The final whistle")):
         if not v[key]:
             continue
         t = seconds(v[key])
@@ -132,6 +133,7 @@ def to_fields(v, old=None):
                            "other_team": kit(v["other_shirt"], kits.get("other_team"))},
             "attacking_direction": v["direction"], "kickoff_time": v["kickoff_time"] or "00:00",
             "first_half_end": v["first_half_end"], "second_half_start": v["second_half_start"],
+            "game_end": v["game_end"],
             "final_score": v["final_score"], "goal_times": goals, "playoff": v["playoff"],
             "opponent_strength": v["opponent_strength"] if v["opponent_strength"] in
             ("weaker", "similar", "stronger") else "similar", "notes": v["notes"]}

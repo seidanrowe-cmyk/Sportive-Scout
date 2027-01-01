@@ -2,7 +2,7 @@
 
 If ffmpeg is already on the computer it is used. Otherwise the copy that comes
 with the `imageio-ffmpeg` Python package is used (pip installs it with the
-rest of requirements.txt), on Mac, Windows, Linux and Streamlit Cloud alike.
+rest of requirements.txt), on Mac, Windows and Linux alike.
 The video length is read with ffmpeg itself, so ffprobe is not needed either.
 """
 import re

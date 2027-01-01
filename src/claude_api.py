@@ -129,7 +129,7 @@ class ApiAnalyzer(Analyzer):
 
     def __init__(self, api_key, model=MODEL):
         if not api_key or not api_key.strip():
-            raise ApiKeyProblem("No API key yet. Paste one in the sidebar under Settings.")
+            raise ApiKeyProblem("No API key yet. Paste one on the Settings page.")
         try:
             import anthropic
         except ImportError as error:

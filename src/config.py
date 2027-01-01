@@ -72,6 +72,7 @@ def _prepare_game(game):
     game["kickoff_s"] = parse_time(game.get("kickoff_time")) or 0.0
     game["first_half_end_s"] = parse_time(game.get("first_half_end"))
     game["second_half_start_s"] = parse_time(game.get("second_half_start"))
+    game["game_end_s"] = parse_time(game.get("game_end"))
     for goal in game["goal_times"]:
         goal["seconds"] = parse_time(goal.get("time"))
     # Coach's choices for Pass 2 close looks (see src/moment_finder.py).
@@ -100,8 +101,9 @@ def video_label(game):
 
 
 def half_for(game, video_s):
-    """Which half a video time is in: 1, 2, or 0 for break / before kickoff."""
-    if video_s < game["kickoff_s"]:
+    """Which half a video time is in: 1, 2, or 0 for break / before kickoff / after
+    the final whistle."""
+    if video_s < game["kickoff_s"] or video_s > (game.get("game_end_s") or float("inf")):
         return 0
     second = game["second_half_start_s"]
     if second is not None and video_s >= second:

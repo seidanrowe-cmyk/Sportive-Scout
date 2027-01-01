@@ -20,7 +20,7 @@ import threading
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from flask import (Flask, Response, abort, jsonify, redirect, render_template, request,
+from flask import (Flask, abort, jsonify, redirect, render_template, request,
                    send_file, url_for)
 
 from src import (auto_analysis, config, coach_pdf, drive_link, file_picker, games_store,
@@ -31,6 +31,7 @@ from src.visualize import slugify
 from src.web import film as film_module, forms, report_view
 
 UPLOAD_LIMIT = 1024 ** 3
+STATIC = Path(__file__).parent / "static"
 _pdf_lock = threading.Lock()                 # matplotlib draws one thing at a time
 
 
@@ -403,6 +404,10 @@ def _report_pages(app):
 # ---------- small answers for the page's own scripts ----------
 
 def _api(app):
+    @app.get("/api/hello")
+    def api_hello():
+        return jsonify(app="Sportive Scout")          # app.py asks this before starting twice
+
     @app.get("/api/films/<game_id>")
     def api_state(game_id):
         state = game_state(app, find_game(load(), game_id))

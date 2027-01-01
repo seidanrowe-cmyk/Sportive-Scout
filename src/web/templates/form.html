@@ -81,7 +81,7 @@
       <div class="steps"><button type="button" data-step="-60">−1 min</button><button type="button" data-step="-5">−5 s</button><button type="button" data-step="-1">−1 s</button><button type="button" data-step="1">+1 s</button><button type="button" data-step="5">+5 s</button><button type="button" data-step="60">+1 min</button></div>
     </div>
     <div class="times">
-      {% for name, label, hint in [('kickoff_time', 'Kickoff', 'Empty means the film starts at kickoff'), ('first_half_end', 'First half ends', 'Empty means no halftime in the film'), ('second_half_start', 'Second half starts', 'Needed for a full game')] %}
+      {% for name, label, hint in [('kickoff_time', 'Kickoff', 'Empty means the film starts at kickoff'), ('first_half_end', 'First half ends', 'Empty means no halftime in the film'), ('second_half_start', 'Second half starts', 'Needed for a full game'), ('game_end', 'Final whistle', 'Empty means the film ends with the game')] %}
       <div><label>{{ label }}<input class="time" name="{{ name }}" value="{{ v[name] }}" placeholder="0:00" inputmode="numeric"></label>
       <button type="button" class="link" data-set="{{ name }}" hidden>Set to this picture</button><p class="quiet">{{ hint }}</p>{{ err(name) }}</div>
       {% endfor %}

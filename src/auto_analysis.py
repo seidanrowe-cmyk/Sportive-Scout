@@ -9,7 +9,7 @@ Steps (each reports progress so the app can show a bar):
   2. Measure each frame (src/tracking.py `observe`). Saved after every frame
      in frames/GAME_ID/tracking/observations.jsonl, so stopping and pressing
      Analyze again picks up where it left off.
-  3. Learn the camera and the kits from all frames, turn every frame into a
+  3. Line up the pitch's painted lines (src/camera.py), learn the kits, turn every frame into a
      log entry, add turnovers and presses, and save the log in logs/ exactly
      like the hand-written logs (so stats, reports and the app work unchanged).
   4. A team check picture (frames/GAME_ID/tracking/team_check.jpg) shows the
@@ -27,12 +27,12 @@ import time
 
 import numpy as np
 
-from src import analyzer, config, extract, ffmpeg_tools, pitch, tracking
+from src import analyzer, camera, config, extract, ffmpeg_tools, pitch, tracking
 from src.detector import Detector
 
 MAX_WIDTH = 6500          # frames are never read wider than this
 TALL_ENOUGH = 60          # players taller than this (px) add nothing: read the film smaller
-MEASURE_VERSION = 4       # bump when tracking.observe changes, so old measurements are redone
+MEASURE_VERSION = 5       # bump when tracking.observe changes, so old measurements are redone
 BATCH_SIZE = 50           # log entries saved per "batch" (progress file counts these)
 
 
@@ -147,7 +147,8 @@ def prepare(game, path, mode, duration, detector, progress):
     if tall > TALL_ENOUGH:
         width = int(full * TALL_ENOUGH / tall) // 2 * 2
         detector.tile = int(detector.tile * width / full)
-    (folder / "observations.jsonl").unlink(missing_ok=True)
+    for old in ("observations.jsonl", "camera.json"):
+        (folder / old).unlink(missing_ok=True)
     (folder / "settings.json").write_text(json.dumps(
         dict(wanted, width=width, tile=detector.tile, player_height=round(tall))))
     return width
@@ -186,7 +187,7 @@ def run(game, mode="fast", minutes=None, progress=None):
     wanted = frame_times(game, duration, interval, minutes)
     todo = [t for t in wanted if t not in done]
     todo_times = set(todo)
-    progress(len(done) / max(1, len(wanted)), f"Watching the game: {len(done)} of {len(wanted)} moments")
+    progress(0.85 * len(done) / max(1, len(wanted)), f"Watching the game: {len(done)} of {len(wanted)} moments")
 
     out = (tracking_dir(game["id"]) / "observations.jsonl").open("a")
     started, count = time.time(), 0
@@ -208,20 +209,50 @@ def run(game, mode="fast", minutes=None, progress=None):
                 done[seconds] = obs
                 count += 1
                 left = (len(todo) - count) * (time.time() - started) / count
-                progress(len(done) / len(wanted) * 0.95,
+                progress(len(done) / len(wanted) * 0.85,
                          f"Watching the game: {len(done)} of {len(wanted)} moments "
                          f"(about {_minutes_text(left)} left)")
     finally:
         out.close()
 
-    progress(0.96, "Working out the teams, positions and turnovers")
     observations = [done[t] for t in sorted(done) if t in set(wanted)]
+    observations = add_views(game["id"], observations, lambda share, text:
+                             progress(0.85 + 0.11 * share, text))
     summary = build_log(game, observations)
     summary["minutes"] = minutes
+    progress(0.98, "Drawing the check picture")
     save_team_check(game, observations, path)
     _save_summary(game["id"], summary)
     progress(1.0, "Done")
     return summary
+
+
+def add_views(game_id, observations, progress=None):
+    """Work out where the camera looks in every picture, from the painted lines.
+    Returns new observations with "place" and "view" (None = unsure) added, or the same
+    ones when this film's lines can't be followed. Saved, so it is done once per film."""
+    progress = progress or (lambda share, text: None)
+    path = tracking_dir(game_id) / "camera.json"
+    try:
+        saved = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        saved = {}
+    wide = [o for o in observations if tracking.is_wide(o)]
+    if not saved.get("place") and saved.get("tried", 0) < len(wide):
+        progress(0.0, "Lining up the pitch's lines")
+        saved = dict(camera.learn(wide) or {}, tried=len(wide), views={})
+    if saved.get("place"):
+        views, drawn = saved["views"], camera.Pitch(*saved["place"][3:])
+        todo = [o for o in wide if str(o["seconds"]) not in views]
+        for i, o in enumerate(todo, 1):
+            views[str(o["seconds"])] = camera.find_view(o, saved["place"], saved["lean"], drawn)
+            progress(0.3 + 0.7 * i / len(todo),
+                     f"Placing the players on the pitch: {i} of {len(todo)} moments")
+    path.write_text(json.dumps(saved), encoding="utf-8")
+    if not saved.get("place"):
+        return observations
+    return [dict(o, place=saved["place"], view=saved["views"].get(str(o["seconds"])))
+            for o in observations]
 
 
 def _save_summary(game_id, summary):
@@ -249,6 +280,7 @@ def rebuild(game):
     observations = [o for t, o in sorted(done.items()) if config.half_for(game, t) in (1, 2)]
     if not observations:
         return None
+    observations = add_views(game["id"], observations)
     summary = dict(build_log(game, observations), minutes=old.get("minutes"))
     if path.exists():
         save_team_check(game, observations, path)
@@ -446,8 +478,7 @@ def draw_people(frame, obs, model, attacks):
     import cv2
     width = min(frame.shape[1], 1600 if frame.shape[1] < 2.5 * frame.shape[0] else 3200)
     fit = pitch.scale_fit([p[:4] for p in obs["persons"]])
-    aim = tracking.camera_aim(obs, model, fit) if fit else None
-    spot = tracking._spotter(obs, fit, aim) if aim is not None else None
+    spot, _ = tracking.find_spotter(obs, model, fit)
     img = frame.copy()
     for person in tracking.people(obs, model, spot, fit, attacks):
         color = TEAM_BOX_COLORS["referee" if person["role"] == "referee" else person["team"]]

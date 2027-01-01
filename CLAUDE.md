@@ -23,7 +23,7 @@ how to run it, and what to check. Avoid unexplained jargon.
 ## How games get analyzed (inside the app, no copy-paste)
 Coaches have no Claude Code or VS Code, so the app analyzes games itself
 (user's choice, Dec 2026: "Free tracking + optional API key"):
-- **Free, default:** the Analyze button runs `src/auto_analysis.py`: YOLOX-S
+- **Free, default:** Save and analyze runs (as a background job, `src/jobs.py`) `src/auto_analysis.py`: YOLOX-S
   (Apache 2.0, ONNX via onnxruntime, downloaded to models/) finds players and the
   ball; `src/teams.py` splits teams by shirt color; `src/pitch.py` maps screen to
   pitch (halfway line, else lean of pitch stripes/lines, player height for scale);
@@ -36,7 +36,7 @@ Coaches have no Claude Code or VS Code, so the app analyzes games itself
   People outside the touchlines (bench, stewards) are left out
   (`pitch.touchlines`, `tracking.clean_observations`). Check picture: blue = analyzed
   team, red = other, yellow = referees, GK tag, white circle = ball.
-- **Optional:** with an Anthropic API key (sidebar Settings, saved in git-ignored
+- **Optional:** with an Anthropic API key (Settings page, saved in git-ignored
   local_settings.yaml, or env/secrets `ANTHROPIC_API_KEY`), `src/claude_api.py`
   `ApiAnalyzer` sends Pass 2 key-moment grids to Claude (claude-opus-5-5) and the
   answers are saved like any log. One click does both: Analyze runs the tracking,
@@ -51,8 +51,8 @@ Coaches have no Claude Code or VS Code, so the app analyzes games itself
 ## Folder structure
 ```
 Sportive-Scout/
-  CLAUDE.md, README.md, requirements.txt, packages.txt (ffmpeg for Codespaces/Streamlit Cloud)
-  app.py                # Streamlit interface (streamlit run app.py)
+  CLAUDE.md, README.md, requirements.txt, packages.txt (ffmpeg for Codespaces)
+  app.py                # starts the website and opens the browser (python app.py)
   games.yaml            # matchup + info about each game (user fills this in)
   film/                 # raw videos (git-ignored)
   frames/               # extracted frames and grids (git-ignored)
@@ -79,7 +79,16 @@ Sportive-Scout/
     report.py           # markdown reports + PNGs
     coach_pdf.py        # the 4-page coach packet PDF (summary, plan, both teams), matplotlib only
     sample_data.py      # generates the fake demo logs
-    games_store.py      # "Add a game" form -> games.yaml entry, film upload
+    jobs.py             # background analysis: one film at a time, progress, stop
+    web/                # the website (Flask, no build step)
+      server.py         #   every page and route, localhost-only safety checks
+      forms.py          #   the Add a film form: read, check, turn into a games.yaml entry
+      report_view.py    #   what each report page shows
+      pitch_svg.py      #   pitch diagrams as SVG
+      film.py           #   film in pieces (ranges) and single stills
+      export.py         #   front page -> docs/ for GitHub Pages
+      templates/ static/  # HTML, CSS, JS, fonts (Archivo, Instrument Sans), scrollcraft.js
+    games_store.py      # games.yaml: add, change, delete games, pick the matchup
     file_picker.py      # Browse button: the computer's own file window (tkinter)
     drive_link.py       # Google Drive share link -> download into film/ (gdown)
     ffmpeg_tools.py     # finds ffmpeg: the computer's own, else the bundled imageio-ffmpeg
@@ -90,8 +99,7 @@ Sportive-Scout/
 ```
 
 ## games.yaml
-Usually written by the app's "Add a game" screen (film upload, team names, kit colors,
-attacking direction); can still be edited by hand. Saving keeps a games.yaml.bak copy.
+Usually written by the app's "Add a film" page; can still be edited by hand. Saving keeps a games.yaml.bak copy.
 `matchup: {our_team, opponent}` = the game being prepared for. Then one entry per video:
 `id`, `file` (a name in film/, or a full path to the video wherever it lives,
 such as a Google Drive folder; read in place via `config.video_path`), `team_analyzed` (us/opponent), `analyzed_team_name`, `other_team_name`,
@@ -148,6 +156,14 @@ Two versions: regular and fast (`--mode fast`: ~80-120 images per game instead o
 Pass 2 moments don't depend on crowd noise: coach focus areas, coach times and replays too.
 Next: test on real pro film — 5-minute extraction + logging test, user compares to film;
 then one full game in fast mode, checking the sound-based key moments against the film.
+
+## The website
+- Looks: daylight canvas, ink text, pitch green, bib yellow only as a mark. CSS variables
+  are at the top of `static/site.css`. No build step, no outside requests, no emoji.
+- One film gives BOTH teams a report (`aggregate.mirror_game`). Never show "0 shots" when
+  nobody counted them (`shots_counted`).
+- Pages must work with plain forms; `site.js` / `form.js` only add to them.
+- Writes need same-origin requests to localhost (`server._safety`). Keep it that way.
 
 ## Ground rules
 - Never invent things that can't be seen. If unsure, say so and lower confidence.

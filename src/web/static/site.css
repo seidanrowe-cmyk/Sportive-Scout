@@ -103,7 +103,7 @@ fieldset{border:0;padding:0;margin:1.25rem 0 0;min-width:0}legend{font-weight:60
 .frame span{position:absolute;left:.75rem;bottom:.75rem;background:var(--ink);color:#fff;padding:.2rem .6rem;border-radius:5px;font-variant-numeric:tabular-nums;font-weight:600}
 input[type=range]{width:100%;height:44px;accent-color:var(--green);margin:.25rem 0 0}
 .steps{display:flex;flex-wrap:wrap;gap:.5rem}.steps button{flex:1;min-width:4.6rem;min-height:44px;border:1.5px solid var(--line);background:var(--paper);border-radius:8px;font:inherit;font-size:.95rem;color:var(--ink);cursor:pointer}.steps button:hover{border-color:var(--green)}
-.times{display:grid;grid-template-columns:repeat(3,1fr);gap:1.5rem;margin-top:1.25rem}.times .quiet{margin:.2rem 0;font-size:.9rem}
+.times{display:grid;grid-template-columns:repeat(4,1fr);gap:1.5rem;margin-top:1.25rem}.times .quiet{margin:.2rem 0;font-size:.9rem}
 .goal-row{display:grid;grid-template-columns:6.5rem 1.4fr 1fr 1.3fr auto;gap:.75rem;align-items:end;margin:.9rem 0}
 .submit{margin-top:2.5rem;padding-top:1.5rem;border-top:1px solid var(--line)}.submit .btn{margin:1rem 1.25rem 0 0}
 .film-form .more label{margin-top:1rem}.film-form .more .check,.submit .check{margin-top:0}

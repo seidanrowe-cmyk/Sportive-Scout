@@ -65,7 +65,7 @@ def web_page_problem():
     return ("Google Drive sent a web page instead of the video. That usually means the "
             "video isn't shared as \"Anyone with the link\", or Drive's daily download "
             "limit for that file was reached. Check the sharing, or try again tomorrow, or "
-            "download the video in your browser and use **Pick it from this computer** instead.")
+            "download the video in your browser and pick it from the list instead.")
 
 
 def _looks_like_web_page(path):

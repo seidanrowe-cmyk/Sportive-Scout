@@ -4,7 +4,8 @@ For each frame (no AI service, runs on the computer):
   1. `observe`: find players and the ball (src/detector.py), measure the grass,
      the lean of the pitch lines and each player's shirt color. Saved, so a
      stopped analysis picks up where it left off.
-  2. After all frames: learn this film's camera (src/pitch.py) and the two
+  2. After all frames: learn where this film's camera stands from the painted
+     lines (src/camera.py; src/pitch.py is the rougher fallback) and the two
      kits (src/teams.py) from every frame at once.
   3. `frame_entry`: one log entry per frame, in the same format Claude used to
      write by hand (see src/analyzer.py): ball zone and spot, possession,
@@ -22,7 +23,7 @@ the near touchline (bottom). src/analyzer.py flips it per half.
 """
 import numpy as np
 
-from src import pitch, teams
+from src import ball, camera, pitch, teams
 
 CLOSE_UP_HEIGHT = 0.22       # median player taller than this share of the frame = close-up
 MIN_PLAYERS_WIDE = 6         # fewer players on the grass than this = not a wide view
@@ -51,6 +52,7 @@ def observe(frame, detector, seconds):
                                                           teams.shirt_rgb(frame, box, grass_rgb)])
     balls = [[round(v, 1) for v in b[:4]] + [round(b[4], 2)] for b in found["balls"]
              if pitch.on_grass(mask, scale, b[0] + b[2] / 2, b[1] + b[3] / 2)]
+    balls += [[round(v, 1) for v in b] for b in ball.find(frame, mask, persons)]
     halfway = pitch.halfway_line(frame, mask)
     return {
         "seconds": round(seconds, 1), "w": w, "h": h,
@@ -61,6 +63,7 @@ def observe(frame, detector, seconds):
         "far_line": [round(v, 5) for v in far_line] if far_line else None,
         "near_line": [round(v, 5) for v in near_line] if near_line else None,
         "bottom_grass": round(float(mask[-3:].mean()), 2),   # 1.0 = touchline off the bottom
+        "lines": camera.line_points(frame, mask, found["persons"]),
         "persons": persons, "balls": balls,
     }
 
@@ -78,6 +81,9 @@ def clean_observations(observations):
     seen = [o for o in observations if o.get("near_line")]
     out = []
     for obs in observations:
+        if obs.get("view"):
+            out.append(_only_on_pitch(obs))
+            continue
         near = obs.get("near_line")
         if near is None and seen and obs.get("bottom_grass", 1.0) < 0.5:
             other = min(seen, key=lambda o: abs(o["seconds"] - obs["seconds"]))
@@ -89,6 +95,23 @@ def clean_observations(observations):
                 and not (top and _on_the_boards(p, top))]
         out.append(dict(obs, persons=keep))
     return out
+
+
+EDGE_M = 1.5                 # meters outside the lines that still count (throw-ins, corners)
+
+
+def _only_on_pitch(obs):
+    """Drop people and balls outside the painted lines, when the camera's view is known."""
+    length, width = obs["place"][3:]
+
+    def inside(boxes, bottom):
+        if not boxes:
+            return []
+        spots = camera.to_meters([(b[0] + b[2] / 2, b[1] + b[3] * bottom) for b in boxes],
+                                 obs["view"], obs["place"], (obs["w"], obs["h"]))
+        return [b for b, (x, y) in zip(boxes, spots)
+                if -EDGE_M <= x <= length + EDGE_M and -EDGE_M <= y <= width + EDGE_M]
+    return dict(obs, persons=inside(obs["persons"], 1.0), balls=inside(obs["balls"], 1.0))
 
 
 def _on_the_boards(box, top):
@@ -114,7 +137,8 @@ class FilmModel:
 def is_wide(obs):
     """A wide shot of play (not a close-up, replay graphic or crowd shot)."""
     persons = obs["persons"]
-    if obs["touchline"] is None or len(persons) < MIN_PLAYERS_WIDE:
+    lines_seen = len(obs.get("lines") or []) >= 80
+    if (obs["touchline"] is None and not lines_seen) or len(persons) < MIN_PLAYERS_WIDE:
         return False
     return float(np.median([p[3] for p in persons])) < CLOSE_UP_HEIGHT * obs["h"]
 
@@ -134,10 +158,9 @@ def frame_entry(obs, model, timestamp, analyzed_attacks="right"):
         return entry
 
     fit = pitch.scale_fit([p[:4] for p in obs["persons"]])
-    aim = camera_aim(obs, model, fit)
-    if fit is None or aim is None:
+    spot, aim = find_spotter(obs, model, fit)
+    if fit is None or spot is None:
         return entry
-    spot = _spotter(obs, fit, aim)
     players = [pl for pl in people(obs, model, spot, fit, analyzed_attacks)
                if pl["role"] != "referee"]
 
@@ -201,6 +224,25 @@ def people(obs, model, spot, fit, analyzed_attacks="right"):
     return out
 
 
+def find_spotter(obs, model, fit):
+    """(function: screen pixel -> pitch spot, pitch x in meters the camera looks at).
+    Uses the painted lines (src/camera.py) when this film's lines can be followed; a
+    picture where they can't is skipped then, rather than guessed. Films without
+    usable lines fall back to the rougher way (src/pitch.py). (None, None) = unknown."""
+    if obs.get("place"):
+        if not obs.get("view"):
+            return None, None
+        size, length, width = (obs["w"], obs["h"]), obs["place"][3], obs["place"][4]
+
+        def spot(x, y):
+            mx, my = camera.to_meters((x, y), obs["view"], obs["place"], size)[0]
+            return (float(np.clip(100 * np.nan_to_num(mx) / length, 0, 100)),
+                    float(np.clip(100 * np.nan_to_num(my) / width, 0, 100)))
+        return spot, spot(obs["w"] / 2, obs["h"] / 2)[0] * pitch.PITCH_LENGTH_M / 100
+    aim = camera_aim(obs, model, fit) if fit else None
+    return (_spotter(obs, fit, aim), aim) if aim is not None else (None, None)
+
+
 def camera_aim(obs, model, fit):
     """Pitch x (m) at the middle of the screen: from the halfway line when it is
     on screen (most exact), else from the lean of the pitch lines."""
@@ -238,12 +280,18 @@ def _possession(obs, players):
     """Team of the player closest to the ball, if close enough (in pixels -> m)."""
     b = max(obs["balls"], key=lambda b: b[4])
     bx, by = b[0] + b[2] / 2, b[1] + b[3]
+    if obs.get("view"):
+        size = (obs["w"], obs["h"])
+        ground = camera.to_meters([(bx, by)] + [pl["feet"] for pl in players],
+                                  obs["view"], obs["place"], size)
+        away = np.hypot(*(ground[1:] - ground[0]).T)
+    else:                                                   # depth looks squashed: x2
+        away = [np.hypot(pl["feet"][0] - bx, (pl["feet"][1] - by) * 2) / pl["ppm"]
+                for pl in players]
     best = None
-    for pl in players:
+    for pl, meters in zip(players, away):
         if pl["team"] is None:
             continue
-        fx, fy = pl["feet"]
-        meters = np.hypot(fx - bx, (fy - by) * 2) / pl["ppm"]   # depth looks squashed: x2
         if meters <= BALL_REACH_M and (best is None or meters < best[0]):
             best = (meters, pl["team"])
     return best[1] if best else None

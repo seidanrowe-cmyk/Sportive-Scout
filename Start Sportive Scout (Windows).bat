@@ -49,7 +49,7 @@ if errorlevel 1 (
 )
 
 if defined SPORTIVE_SCOUT_SETUP_ONLY (
-  "%VENV_PY%" -c "import streamlit, onnxruntime, cv2, anthropic; print('Setup check passed.')"
+  "%VENV_PY%" -c "import flask, waitress, src.web, onnxruntime, cv2, anthropic; print('Setup check passed.')"
   if errorlevel 1 (
     set "WHY=The app's parts didn't load."
     goto fail
@@ -58,10 +58,7 @@ if defined SPORTIVE_SCOUT_SETUP_ONLY (
 )
 
 echo.
-echo Opening Sportive Scout in your web browser.
-echo Keep this window open while you use the app. Close it (or press Ctrl+C) to stop.
-echo.
-"%VENV_PY%" -m streamlit run app.py
+"%VENV_PY%" app.py
 pause
 exit /b 0
 

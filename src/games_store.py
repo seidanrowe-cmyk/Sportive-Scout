@@ -132,6 +132,7 @@ def build_entry(form):
         "kickoff_time": form.get("kickoff_time") or "00:00",
         "first_half_end": form.get("first_half_end", ""),
         "second_half_start": form.get("second_half_start", ""),
+        "game_end": form.get("game_end", ""),
         "final_score": form.get("final_score", ""),
         "goal_times": form.get("goal_times") or [],
         "playoff": bool(form.get("playoff", False)),
