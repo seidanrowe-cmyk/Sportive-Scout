@@ -53,6 +53,13 @@ The app finds most goals by itself: after a goal both teams line up for a kickof
 watches for that. Open your film and click **Check them on film**, then press **Yes, a
 goal** or **Not a goal** for each one.
 
+Always type the **final score**. Then the app knows how many goals there should be, and
+the report says so in red if it's missing any.
+
+To be sure nothing big got away, click **Mark moments** and scroll to **Every time players
+were near a goal**. Press **Play them one after another** and the film skips everything else.
+That's about half the game, and you can stop and carry on later.
+
 It can't see shots, corners or fouls. To get them in the report, click **Mark moments**,
 play the film, and add each one: who, what, and where on the pitch. If you mark every shot,
 tick the box at the bottom and the report counts them. **The game** page then tells the
@@ -74,7 +81,9 @@ It's only for an extra feature where Claude looks closely at key moments (shots,
 set pieces, crosses). Leave it empty and the app works fine without it.
 
 An API key comes from **platform.claude.com** and is billed by use, separately
-from any Claude chat plan. The app stops each game's close look at about $3.44.
+from any Claude chat plan. You choose how much Claude watches, and the app
+stops at the price it shows: key moments (at most $3.44 a game), every time players are near
+a goal (at most $11.18) or the whole game (at most $17.20).
 Never paste someone else's key: it bills their account.
 
 ## If something goes wrong

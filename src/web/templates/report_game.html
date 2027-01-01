@@ -4,17 +4,17 @@
 {% if not stories %}<h1>The game</h1><p class="lede">No film has been watched yet. <a href="{{ url_for('films') }}">Go to your films</a></p>{% endif %}
 {% for s in stories %}
 <article class="story">
-<h1 class="result"><span>{{ s.names[0] }}</span> <b>{{ s.final[0] }}–{{ s.final[1] }}</b> <span>{{ s.names[1] }}</span></h1>
+<h1 class="result"><span>{{ s.names[0] }}</span> <b>{% if s.final %}{{ s.final[0] }}–{{ s.final[1] }}{% else %}vs{% endif %}</b> <span>{{ s.names[1] }}</span></h1>
 {% if s.headline %}<p class="lede">{{ s.headline }}</p>{% endif %}
 {% if source == 'report' %}
 {% if s.likely %}<p class="banner good">{{ s.likely }} of these goals {{ 'was' if s.likely == 1 else 'were' }} found by watching for kickoffs. <a href="{{ url_for('mark', game_id=s.game_id) }}">Check {{ 'it' if s.likely == 1 else 'them' }} on film</a>, it takes a minute.</p>{% endif %}
-{% if s.missing %}<p class="banner">The score says {{ s.final[0] + s.final[1] }} goals, and {{ s.goals|length or 'none' }} {{ 'has' if s.goals|length == 1 else 'have' }} been found. <a href="{{ url_for('mark', game_id=s.game_id) }}">Add the missing {{ 'one' if s.missing == 1 else s.missing }}</a></p>{% endif %}
+{{ goal_check(s) }}
 {% endif %}
 
 <section><h2>Goal by goal</h2>
 {% if s.goals %}<ol class="goal-list">{% for g in s.goals %}
 <li class="{{ 'us' if g.ours else 'them' }}">
-  {% if source == 'report' %}<button type="button" class="shotframe" data-play="{{ s.game_id }}" data-t="{{ secs(g.timestamp) }}" aria-label="Play the goal at {{ g.timestamp }}"><img loading="lazy" src="{{ url_for('still', game_id=s.game_id, t=secs(g.timestamp)) }}" alt=""></button>{% endif %}
+  {% if source == 'report' %}<button type="button" class="shotframe" data-play="{{ s.game_id }}" data-t="{{ secs(g.timestamp) - (16 if g.likely else 0) }}" aria-label="Play the goal at {{ g.timestamp }}"><img loading="lazy" src="{{ url_for('still', game_id=s.game_id, t=secs(g.timestamp)) }}" alt=""></button>{% endif %}
   <div><p class="kind">{{ g.name }} <span>{{ g.timestamp }}{% if g.how %}, {{ g.how|lower }}{% endif %}</span></p>
   <p class="running">{{ g.running[0] }}–{{ g.running[1] }}</p>
   {% if g.note %}<p>{{ g.note }}</p>{% elif g.likely %}<p class="quiet">Found from the kickoff after it. Not checked yet.</p>{% endif %}</div>

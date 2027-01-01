@@ -18,7 +18,7 @@ def summary(us, them):
         ours = t["kind"] == "fix"
         t["area"] = pitch.finding_area(t["tags"], "them" if ours else "us")
         t["seen"] = coach_summary.times_seen(t)
-    return {"takeaways": data["takeaways"], "drill": data["drill"],
+    return {"takeaways": data["takeaways"], "drill": data["drill"], "stories": story.games(us, them),
             "missing": [p["team"] for p in (us, them) if not p["frames_wide"]]}
 
 

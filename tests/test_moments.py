@@ -87,8 +87,10 @@ def test_the_story_keeps_score_and_says_what_is_missing(tmp_path, monkeypatch):
     [s] = story.games(us, them)
     assert [x["running"] for x in s["goals"]] == [(1, 0), (1, 1)]
     assert s["missing"] == 1 and s["headline"] == ""
-    numbers = dict(s["numbers"])
-    assert numbers["Shots"][2] == (2, 1)
+    assert "Shots" not in dict(s["numbers"])                  # a goal is missing, so shots are too
+    g["final_score"] = "1-1"
+    [full] = story.games(*profile_of(g, tmp_path, monkeypatch))
+    assert full["missing"] == 0 and dict(full["numbers"])["Shots"][2] == (2, 1)
     # the other team's own report sees the same goals from its side
     assert len(them["goals_for"]) == 1 and them["goals_for"][0]["xy"] == [88, 40]
 
@@ -141,3 +143,92 @@ def test_tracked_presses_and_turnovers_stay_out_of_the_report(tmp_path, monkeypa
     for keep, n in ((log[:1], 0), (log[1:], 2)):
         monkeypatch.setattr(aggregate, "load_log", lambda *_: copy.deepcopy(keep))
         assert len(aggregate.game_stats(game(), tmp_path)["events"]) == n
+
+
+# ---------- where to look: every stretch near a goal ----------
+
+def boxed(t, attackers, defenders, team=US, half=1):
+    """Players in the area `team` attacks. Both teams' spots are saved the way they play."""
+    other = THEM if team == US else US
+    return {"video_seconds": t, "timestamp": config.format_time(t), "half": half, "view": "wide",
+            "ball_xy": [90, 50], "events": [], "covers_seconds": 2,
+            f"{team}_positions": [{"xy": [90, 50]}] * attackers + [{"xy": [50, 50]}] * (10 - attackers),
+            f"{other}_positions": [{"xy": [10, 50]}] * defenders + [{"xy": [40, 50]}] * (10 - defenders)}
+
+
+def test_players_in_a_box_make_a_stretch_to_watch():
+    entries = [boxed(t, 0, 0) for t in range(100, 120, 2)]
+    entries += [boxed(t, 1, 4) for t in (120, 122, 124)] + [boxed(200, 1, 4, team=THEM)]
+    got = moments.near_goal(entries)
+    assert [(s["start"], s["end"], s["team"], s["set_piece"]) for s in got] == [
+        (114, 128, US, False), (194, 204, THEM, False)]
+    assert round(moments.minutes_of(got) * 60) == 24
+
+
+def test_a_crowd_that_stays_looks_like_a_set_piece():
+    assert moments.near_goal([boxed(t, 4, 6) for t in (10, 12, 14)])[0]["set_piece"]
+    assert not moments.near_goal([boxed(10, 4, 6)])[0]["set_piece"]           # one look isn't enough
+
+
+def test_defenders_alone_or_halftime_are_not_a_chance():
+    assert moments.near_goal([boxed(10, 0, 8)]) == []
+    assert moments.near_goal([boxed(10, 4, 6, half=0)]) == []
+
+
+def test_goals_are_checked_against_the_score_team_by_team():
+    ours = [{"team": US}] * 5
+    assert moments.against_score(game(), ours) is None
+    assert moments.against_score(game(final_score="6-0"), ours) == (1, 0)
+    assert moments.against_score(game(final_score="6-0"), ours + [{"team": THEM}]) == (1, 1)
+    assert moments.against_score(game(final_score="5-0"), ours) == (0, 0)
+
+
+def test_the_final_score_can_be_typed_while_marking():
+    assert forms.mark({"do": "score", "ours": "6", "theirs": "0"}, game()) == ({"final_score": "6-0"}, None)
+    assert forms.mark({"do": "score", "ours": "6", "theirs": ""}, game())[1]
+
+
+def test_a_goal_found_by_kickoff_and_by_claude_counts_once(tmp_path, monkeypatch):
+    """Claude sees the ball go in twice (two looks); the kickoff after it says so too."""
+    log = moments.add_found_goals(game(), film())
+    at = next(config.parse_time(ev["at"]) for e in log for ev in e["events"] if ev["type"] == "likely_goal")
+    for entry in [min(log, key=lambda e: abs(e["video_seconds"] - at + back)) for back in (16, 8)]:
+        entry["events"].append({"type": "shot", "outcome": "goal", "team": US})
+    found = moments.unchecked_goals(game(), log)
+    assert len(found) == 1 and "kickoff" not in found[0]
+    assert moments.unchecked_goals(game(goal_times=[{"time": config.format_time(at), "team": US}]), log) == []
+
+
+def crowd(t, over=0, x=50):
+    """Everybody seen, `over` of each team on the wrong side (subs on the far line)."""
+    spots = [[30, 50]] * (10 - over) + [[70, 5]] * over
+    return dict(moment(t, x), analyzed_team_positions=[], other_team_positions=[],
+                stood={US: spots, THEM: spots})
+
+
+def closely(restart):
+    """A film watched every 2 seconds: an attack, then `restart` moments near the center."""
+    return [crowd(t, 5, 50 + (t - 200) // 2) for t in range(200, 280, 2)] + restart + [
+        crowd(t, 5) for t in range(340, 400, 2)]
+
+
+def test_a_kickoff_is_seen_when_teams_are_only_partly_in_view():
+    """Real film: 3 of 6 goals were missed because one team was seldom seen complete."""
+    lineup = [crowd(t, 2) for t in range(310, 322, 2)]
+    [goal] = moments.find_goals(game(), closely(lineup))
+    assert goal["team"] == US and goal["kickoff"] == 310
+    assert moments.find_goals(game(), closely([crowd(t, 5) for t in range(310, 322, 2)])) == []
+
+
+def test_a_weak_find_is_only_asked_about_when_goals_are_missing():
+    log = moments.add_found_goals(game(), closely([crowd(t, 2) for t in (310, 312, 314)]))
+    assert moments.unchecked_goals(game(), log) == [] == moments.maybe_goals(game(), log)
+    assert len(moments.maybe_goals(game(final_score="1-0"), log)) == 1
+    assert moments.maybe_goals(game(final_score="0-0"), log) == []
+
+
+def test_two_goals_a_minute_apart_are_two():
+    first, second = ([crowd(t, 2) for t in range(a, a + 12, 2)] for a in (310, 376))
+    attack = [crowd(t, 5, 85) for t in range(330, 350, 2)]
+    film_ = [crowd(t, 5, 80) for t in range(260, 300, 2)] + first + attack + second
+    assert len(moments.find_goals(game(), film_)) == 2

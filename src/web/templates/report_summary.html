@@ -1,6 +1,7 @@
 {% extends "report_base.html" %}
 {% block report %}
 <h1>{% if takeaways|length == 3 %}Three things for this week{% elif takeaways %}What stood out{% else %}Nothing to report yet{% endif %}</h1>
+{% if source == 'report' %}{% for s in stories %}{{ goal_check(s) }}{% endfor %}{% endif %}
 {% for t in missing %}<p class="banner">No film of {{ t }} has been watched yet. <a href="{{ url_for('films') }}">Go to your films</a></p>{% endfor %}
 {% if not takeaways and not missing %}<p class="lede">Too little was seen clearly to say anything you could trust. Watch more of the film, or add the goals to it.</p>{% endif %}
 <ol class="takeaways">

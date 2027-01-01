@@ -157,6 +157,11 @@ def mark(form, game):
     do = form.get("do")
     if do == "all_shots":
         return {"all_shots_marked": form.get("all_shots") == "on"}, None
+    if do == "score":
+        typed = f"{form.get('ours', '').strip()}-{form.get('theirs', '').strip()}"
+        if not moments.score({"final_score": typed}):
+            return {}, "Type both numbers of the final score."
+        return {"final_score": typed}, None
     one = {k: form.get(k, "").strip() for k in
            ("time", "team", "type", "how", "side", "outcome", "shirt", "note")}
     if do in ("confirm", "refuse"):

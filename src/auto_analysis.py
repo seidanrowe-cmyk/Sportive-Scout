@@ -299,7 +299,7 @@ def build_log(game, observations):
     if model.teams is None:
         raise AnalysisError("Couldn't find enough players in the video to tell the teams "
                             "apart. Is it a wide view of the whole pitch?")
-    cells, raw = {}, []
+    cells, raw, stood = {}, [], []
     for obs in observations:
         s = obs["seconds"]
         half = config.half_for(game, s)
@@ -307,6 +307,7 @@ def build_log(game, observations):
         attacks = config.attacking_direction(game, half or 1)
         entry = tracking.frame_entry(obs, model, ts, attacks)
         entry["_seconds"], entry["_attacks"] = s, attacks
+        stood.append(tracking.where_they_stood(entry))
         raw.append(entry)
         cells[ts] = {"timestamp": ts, "video_seconds": s, "half": half,
                      "game_minute": round(config.game_minute(game, s), 1), "weight": 1,
@@ -319,6 +320,7 @@ def build_log(game, observations):
     for i, r in enumerate(raw):
         entries.append(analyzer.normalize_entry(r, game, 1, i // BATCH_SIZE + 1, cells))
         entries[-1]["source_detail"] = "tracking"
+        entries[-1]["stood"] = stood[i]
     moments.add_found_goals(game, entries)
     n_batches = (len(entries) + BATCH_SIZE - 1) // BATCH_SIZE
     analyzer.replace_pass_log(game["id"], 1, entries, n_batches)
@@ -349,18 +351,50 @@ def _write_pass1_manifest(game, observations, entries):
 # ---------- optional: Claude's close look at key moments ----------
 
 MAX_CLOSE_LOOKS = 40       # most key moments sent to Claude per game (keeps the cost known)
-
-
+# How much of the game Claude looks at -> the most requests that can take.
+WATCH = {"key": MAX_CLOSE_LOOKS,       # goals and other key moments
+         "near": 130,                  # every time players are in a penalty area
+         "all": 200}                   # the whole game, start to finish
 GRIDS_PER_LOOK = 2         # most moments are one picture; merged ones can be two
+LOOK_SECONDS = 36          # the most film in one look: 18 stills = two pictures
 
 
-def max_close_look_cost():
+def max_close_look_cost(watch="key"):
     """The most Claude's part can cost for one game (US$), shown before Analyze."""
     from src import claude_api
-    return claude_api.estimate_cost(MAX_CLOSE_LOOKS * GRIDS_PER_LOOK, MAX_CLOSE_LOOKS)
+    return claude_api.estimate_cost(WATCH[watch] * GRIDS_PER_LOOK, WATCH[watch])
 
 
-def prepare_close_looks(game):
+def look_windows(game, watch="key"):
+    """The stretches of film Claude gets to see: [{"start", "end", "why"}]."""
+    if watch == "key":
+        return extract.pass2_windows(game, fast_sources=True, max_windows=MAX_CLOSE_LOOKS)
+    if watch == "all":
+        spans = [(a, a + length, "whole_game") for a, length in
+                 extract.pass1_segments(game, extract.video_duration(config.video_path(game)))]
+    else:
+        spans = [(s["start"], s["end"], "near_goal")
+                 for s in moments.near_goal(analyzer.load_log(game["id"]))]
+        spans += [(w["start"], w["end"], why) for w in extract.pass2_windows(game, fast_sources=False)
+                  for why in w["why"] if why in ("goal", "coach")]
+    joined = []                                  # film two stretches share is only sent once
+    for start, end, why in sorted(spans):
+        if joined and start <= joined[-1]["end"]:
+            joined[-1]["end"] = max(end, joined[-1]["end"])
+            joined[-1]["why"] = sorted({why, *joined[-1]["why"]})
+        else:
+            joined.append({"start": start, "end": end, "why": [why]})
+    windows = []
+    for w in joined:
+        pieces = max(1, int(np.ceil((w["end"] - w["start"]) / LOOK_SECONDS)))
+        size = (w["end"] - w["start"]) / pieces
+        windows += [{"start": round(w["start"] + i * size, 1),
+                     "end": round(w["start"] + (i + 1) * size, 1), "why": w["why"]}
+                    for i in range(pieces)]
+    return extract.limit_windows(windows, WATCH[watch])
+
+
+def prepare_close_looks(game, watch="key"):
     """Find the key moments and build their pictures (free, no Claude yet).
 
     If the moments are the same as last time, the old pictures and Claude's
@@ -370,7 +404,7 @@ def prepare_close_looks(game):
     Returns {"moments", "grids", "cost", "why"}.
     """
     from src import claude_api
-    windows = extract.pass2_windows(game, fast_sources=True, max_windows=MAX_CLOSE_LOOKS)
+    windows = look_windows(game, watch)
     if _saved_windows(game["id"]) != json.loads(json.dumps(windows)):
         analyzer.replace_pass_log(game["id"], 2, [], 0)
         analyzer.clear_progress(game["id"], 2)
@@ -390,28 +424,32 @@ def _saved_windows(game_id):
     return json.loads(path.read_text(encoding="utf-8")).get("windows")
 
 
-def send_close_looks(game, api_key, progress=None):
-    """Send every key moment not done yet to Claude; save after each one.
-    Stops before going over max_close_look_cost(), the price shown to the coach."""
+def send_close_looks(game, api_key, progress=None, watch="key"):
+    """Send every moment not done yet to Claude; save after each one. Stops before going
+    over max_close_look_cost(watch), the price shown to the coach, going by both the
+    estimate and what Claude's own counts say was really spent."""
     from src import claude_api
     progress = progress or (lambda share, text: print(f"{share:5.0%} {text}"))
     api = claude_api.ApiAnalyzer(api_key)
     manifest = analyzer.load_manifest(game["id"], 2)
     total = len(manifest["batches"])
     done = set(analyzer.load_progress(game["id"]).get("pass2", {}).get("done_batches", []))
-    budget, planned, sent = max_close_look_cost(), 0.0, 0
+    budget, planned, sent = max_close_look_cost(watch), 0.0, 0
+    reached = 0
     for i, batch in enumerate(manifest["batches"], start=1):
-        planned += claude_api.estimate_cost(len(batch["grids"]), 1)
-        if planned > budget:
+        next_one = claude_api.estimate_cost(len(batch["grids"]), 1)
+        planned += next_one
+        if planned > budget or api.spent() + next_one > budget:
             break
+        reached = i
         if batch["batch"] in done:
             continue
-        progress((i - 1) / total, f"Claude is looking at key moment {i} of {total} "
+        progress((i - 1) / total, f"Claude is looking at moment {i} of {total} "
                                   f"({', '.join(batch['why'])}, {batch['window'][0]})")
         analyzer.save_batch(game, 2, batch["batch"], api)
         sent += 1
     progress(1.0, "Done")
-    return {"moments": total, "sent": sent, "spent": api.spent(),
+    return {"moments": total, "reached": reached, "sent": sent, "spent": api.spent(),
             "skipped": getattr(api, "declined", 0) + getattr(api, "unreadable", 0)}
 
 

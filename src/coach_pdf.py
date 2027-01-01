@@ -197,10 +197,25 @@ def summary_page(pdf, us, them):
 
 # ---------- page 2: the story of each game ----------
 
+def goals_warning(s):
+    """What a reader has to know before trusting the goals on this page, or None."""
+    if s["missing"]:
+        return (f"Not complete: the final score has {s['missing']} more "
+                f"{'goal' if s['missing'] == 1 else 'goals'} than were found on film.")
+    if s["extra"]:
+        return "Not checked: more goals were found on film than the final score has."
+    if not s["score_typed"]:
+        return "Not checked against a final score, so goals may be missing."
+    return None
+
+
 def game_page(pdf, s):
     """One film told in order. Long games run on to a second page."""
     ours, theirs = s["names"]["analyzed_team"], s["names"]["other_team"]
-    pg = Page(pdf, f"{ours} {s['final'][0]}\u2013{s['final'][1]} {theirs}", s["headline"])
+    score = f"{s['final'][0]}\u2013{s['final'][1]}" if s["final"] else "vs"
+    pg = Page(pdf, f"{ours} {score} {theirs}", s["headline"])
+    if goals_warning(s):
+        pg.text(goals_warning(s), size=10.5, weight="bold", gap=0.15)
     if s["goals"]:
         pg.text("Goal by goal", size=14, weight="wide", gap=0.08)
     for g in s["goals"]:

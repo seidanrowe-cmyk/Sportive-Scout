@@ -244,12 +244,14 @@ def flow_chart(bars, goals, ours, theirs):
     for i, b in enumerate(bars):
         ax.bar(i + gap[i], b["value"] / peak, width=0.88,
                color=FLOW_UP if b["value"] >= 0 else FLOW_DOWN)
+    last = {}
     for g in goals:
         i = next((i for i, b in enumerate(bars) if b["from"] <= g["video_seconds"] < b["to"]), None)
         if i is None:
             continue
         side = 1 if g["ours"] else -1
         x = i + gap[i] - 0.5 + (g["video_seconds"] - bars[i]["from"]) / (bars[i]["to"] - bars[i]["from"])
+        x = last[side] = max(x, last.get(side, -9) + 0.8)        # two quick goals: side by side
         ax.plot([x, x], [0, side * 1.25], color="#12211B", lw=1, ls=":")
         ax.plot(x, side * 1.3, "o", ms=9, mfc="white", mec="#12211B", mew=2.5)
         ax.text(x, side * 1.72, "{}\u2013{}".format(*g["running"]), ha="center", va="center",

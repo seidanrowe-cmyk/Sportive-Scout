@@ -140,7 +140,7 @@ def flow(bars, goals, names):
         return None
     peak = max(0.25, max(abs(b["value"]) for b in bars))
     width = (FLOW_W - FLOW_GAP) / len(bars)
-    place, marks = {}, []
+    place, marks, last = {}, [], {}
     for i, b in enumerate(bars):
         x = i * width + (FLOW_GAP if b["half"] == 2 else 0)
         place[i] = x
@@ -159,7 +159,9 @@ def flow(bars, goals, names):
             continue
         b = bars[i]
         x = place[i] + width * (g["video_seconds"] - b["from"]) / (b["to"] - b["from"])
-        x = min(max(x, 14), FLOW_W - 14)
+        # two quick goals would print over each other, so the later one steps aside
+        x = min(max(x, 14, last.get(g["ours"], -99) + 44), FLOW_W - 14)
+        last[g["ours"]] = x
         y, line = (34, 46) if g["ours"] else (FLOW_H - 34, FLOW_H - 46)
         score = "{}\u2013{}".format(*g["running"])
         marks.append(f'<g class="goalmark {"us" if g["ours"] else "them"}"><title>Goal, '

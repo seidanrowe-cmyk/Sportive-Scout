@@ -33,9 +33,19 @@ Coaches have no Claude Code or VS Code, so the app analyzes games itself
   from moments the coach marks or the optional close look.
 - Goals are found from restarts (`moments.find_goals`): both teams in their own halves =
   kickoff, and the end the game was at just before = who scored. Saved as `likely_goal`
-  events, shown as likely until the coach says yes or no on the Mark moments page. On the
-  U-High film, every 2 s: all 6, the right team, within 10 s, no false ones (every 8 s: 5
-  of 6; every 4 s: some false ones). Tuned on that film only. A typed final score tells the coach how many are missing.
+  events, shown as likely until the coach says yes or no on the Mark moments page. Weaker
+  finds are `maybe_goal`: only asked about when the typed score says that team is short, never
+  in the report. Every wide moment keeps everybody seen (`stood` in the log), because one team
+  is often only partly in view. Every 2 s: U-High film 6 of 6; Lemont film 5 of 6 plus the
+  sixth asked about; no false ones on either. First try on Lemont, before the fix it led to,
+  was 3 of 6, so expect a new film to land between. Same field both times. Always ask for the
+  final score: a goal right before a half ends has no kickoff to find.
+- Nothing may depend on hints (user, Jan 2027): every film gets whole-game coverage from the
+  start. `moments.near_goal` lists every stretch with players in a penalty area (about half
+  the game; held all 12 goals, 21 corners, 17 free kicks and 13 of 14 other shots on the two films); the Mark
+  moments page plays them one after another, and "near" above sends them to Claude. Goals
+  known (typed, found from kickoffs, seen by Claude; `moments.unchecked_goals`) are compared
+  with the typed score, and a report missing any says so (`moments.against_score`).
 - Camera: where it stands is learned once per film (`camera.learn`, about a minute),
   then each picture gets a view (pan, tilt, zoom, roll). Saved in
   frames/GAME_ID/tracking/camera.json. A picture that can't be lined up is skipped,
@@ -61,8 +71,10 @@ Coaches have no Claude Code or VS Code, so the app analyzes games itself
   `ApiAnalyzer` sends Pass 2 key-moment grids to Claude (claude-opus-5-5) and the
   answers are saved like any log. One click does both: Analyze runs the tracking,
   then (if a key is set and the box is ticked) Claude, with one progress bar. The
-  price cap ($3.44, max 40 moments) shows by the button and send_close_looks never
-  goes over it; unchanged moments reuse saved answers (never paid twice).
+  coach picks how much Claude sees (`auto_analysis.WATCH`: key moments $3.44, every stretch
+  near a goal $11.18, whole game $17.20; these are caps). The price shows by the button and
+  send_close_looks never goes over it, by its estimate or by real spending. Not yet tried
+  with a real key; unchanged moments reuse saved answers (never paid twice).
 - Never call the API without the key the coach typed, and never send film anywhere
   else.
 - `ManualClaudeCodeAnalyzer` (Claude Code logging grids by hand, below) still works
@@ -177,8 +189,8 @@ wants a close look at), `use_sound` (fast mode crowd-noise moments, default true
 coordinate flips, event teams, formation drawing). Run them after every change.
 
 ## Build status
-All stages built. Tested start to finish through the website on one full high school
-game (U-High vs George Washington, Hudl auto-tracking camera, 1080p, 2 h 39 min film) and on
+All stages built. Tested start to finish through the website on two full high school
+games on one field (Lemont vs Hinsdale South, and U-High vs George Washington, Hudl auto-tracking camera, 1080p, 2 h 39 min film) and on
 two 30-second pro clips. Numbers marked GUESS are tuned on those films only: check them
 on other fields, cameras and kits. Known limits: a small ball is only seen in some of the
 moments (the camera's aim stands in for it), shirts in deep shadow can land on the wrong

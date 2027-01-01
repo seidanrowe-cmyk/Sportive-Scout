@@ -6,13 +6,21 @@
   <h1>Mark moments</h1>
   <p class="lede">Goals, shots and set pieces you mark here go straight into the report, with a button to play each one.</p>
   {% if problem %}<p class="banner" role="alert">{{ problem }}</p>{% endif %}
-  {% if left %}<p class="banner">Going by the final score, {{ left }} goal{{ ' is' if left == 1 else 's are' }} still missing here.</p>{% endif %}
+  {% if off and off[0] %}<p class="banner">Going by the final score, {{ off[0] }} goal{{ ' is' if off[0] == 1 else 's are' }} still missing here.</p>
+  {% elif off and off[1] %}<p class="banner">There are more goals here than in the final score, so one of them may not be a goal.</p>{% endif %}
+  <form method="post" class="final" id="score"><b>Final score</b>
+    <label>{{ game.analyzed_team_name }}<input name="ours" inputmode="numeric" maxlength="2" value="{{ total[0] if total else '' }}" required></label>
+    <label>{{ game.other_team_name }}<input name="theirs" inputmode="numeric" maxlength="2" value="{{ total[1] if total else '' }}" required></label>
+    <button class="btn plain" name="do" value="score">Save</button>
+    {% if off and not off[0] and not off[1] %}<span class="quiet">Every goal is accounted for{{ ', once you check the ones below' if likely }}.</span>{% elif not total %}<span class="quiet">With it, the app can tell you when a goal is missing.</span>{% endif %}</form>
 
+  {% macro ask(goals) %}<ul class="chances">{% for g in goals %}<li><button type="button" class="at" data-seek="{{ secs(g.at) - 20 }}">{{ g.at }}</button>
+    <div><b>{{ names[g.team] }}</b><p class="quiet">{{ 'It looked like a kickoff right after.' if g.kickoff else 'Claude saw it on film.' }}</p></div>
+    <form method="post"><input type="hidden" name="time" value="{{ g.at }}"><input type="hidden" name="team" value="{{ g.team }}"><button class="btn" name="do" value="confirm">Yes, a goal</button> <button class="btn plain" name="do" value="refuse">Not a goal</button></form></li>{% endfor %}</ul>{% endmacro %}
   {% if likely %}<section class="likely"><h2>Did these go in?</h2>
-  <p>Both teams lined up for a kickoff just after each of these, so they look like goals.</p>
-  <ul class="chances">{% for g in likely %}<li><button type="button" class="at" data-seek="{{ secs(g.at) - 8 }}">{{ g.at }}</button>
-    <div><b>{{ names[g.team] }}</b></div>
-    <form method="post"><input type="hidden" name="time" value="{{ g.at }}"><input type="hidden" name="team" value="{{ g.team }}"><button class="btn" name="do" value="confirm">Yes, a goal</button> <button class="btn plain" name="do" value="refuse">Not a goal</button></form></li>{% endfor %}</ul></section>{% endif %}
+  <p>These look like goals. Each plays from 20 seconds before, so you see it go in.</p>{{ ask(likely) }}</section>{% endif %}
+  {% if maybe %}<section class="likely"><h2>{{ 'Is this the missing goal?' if maybe|length == 1 else 'Could these be the missing goals?' }}</h2>
+  <p>The app is less sure here, so {{ 'this stays' if maybe|length == 1 else 'these stay' }} out of the report unless you say yes.</p>{{ ask(maybe) }}</section>{% endif %}
 
   <div class="marker">
     <div class="watch">
@@ -36,6 +44,11 @@
       <p><button class="btn big" name="do" value="add">Add it</button></p>
     </form>
   </div>
+
+  {% if stretches %}<section id="watch"><h2>Every time players were near a goal</h2>
+  <p>{{ stretches|length }} stretches, {{ watch_minutes }} minutes of a {{ play_minutes }} minute game. Goals, corners and most shots happen in one of these. Long shots can fall outside them.</p>
+  <p class="row"><button type="button" class="btn" hidden data-playlist>Play them one after another</button><label class="check" hidden data-setonly><input type="checkbox">Only the ones that look like a corner or free kick ({{ set_pieces }})</label></p>
+  <ul class="stretches">{% for s in stretches %}<li {% if s.set_piece %}class="set"{% endif %}><button type="button" data-stretch data-from="{{ s.start }}" data-to="{{ s.end }}" data-team="{{ s.team }}"><b>{{ clock(s.start) }}</b> <span>{{ names[s.team] }} attacking</span>{% if s.set_piece %}<em>Corner or free kick?</em>{% endif %}</button></li>{% endfor %}</ul></section>{% endif %}
 
   <section><h2>Marked so far <small>{{ marked|length }}</small></h2>
   {% if marked %}<ul class="chances">{% for m in marked %}<li><button type="button" class="at" data-seek="{{ secs(m.time) - 4 }}">{{ m.time }}</button><div><b>{{ types[m.type] }}</b> <span>{{ names[m.team] }}{% if m.outcome %}, {{ outcomes[m.outcome]|lower }}{% endif %}{% if m.how %}, {{ how[m.how]|lower }}{% endif %}</span>{% if m.note %}<p>{{ m.note }}</p>{% endif %}</div>
