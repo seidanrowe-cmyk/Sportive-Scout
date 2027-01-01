@@ -25,7 +25,8 @@ python -m pytest                      # the tests
 | Films | Every film you added, and the two teams of the next game |
 | Add a film | Pick the film, the shirts, kickoff and halftime on real stills, the goals |
 | A film | Progress, a check picture with a box around every player, fix or delete |
-| Report | Three takeaways and a drill, a page per team, the game plan, a PDF to print |
+| Mark moments | Play the film, check the goals it found, mark shots, corners and free kicks |
+| Report | Three takeaways and a drill, the story of the game, a page per team, the game plan, a PDF to print |
 | Sample | The same report with made-up teams |
 | Settings | The optional Anthropic key |
 
@@ -42,8 +43,9 @@ site. One film of two teams gives both of them a report.
   skipped. Films without readable lines use a rougher way (how much the pitch leans).
 - **Events:** turnovers (the ball changes team and stays there) and presses (3+ players
   near the ball in the other team's half).
-- **Can't see:** shots, crosses, set pieces, shirt numbers. Goals come from the goal
-  times you type in; the rest from the optional Claude close look.
+- **Can't see:** shots, crosses, set pieces, shirt numbers. Goals are found from
+  the kickoff that follows each one (5 of 6 on the high school film below, none wrong) and wait for your yes
+  or no. The rest comes from what you mark on film, or the optional Claude close look.
 
 How accurate, checked on one full high school game (U-High vs George Washington, an
 automatic camera in 1080p) and two 30-second pro clips:
@@ -70,7 +72,7 @@ that Claude Code can log by hand (see CLAUDE.md). The frame filter's dropped fra
 in `frames/GAME_ID/pass1/skipped_preview.jpg`.
 
 ## The coach packet (PDF)
-Four or five printable pages: the summary and drill, the game plan, and a page for each team.
+Printable pages: the summary and drill, the story of each game, the game plan, and a page for each team.
 Click **Print packet** in the report, or run `python -m src.coach_pdf` (`--sample` for
 the made-up teams).
 
@@ -92,7 +94,7 @@ After the first pass, some moments get a slower, closer look. The coach decides 
 of them (in games.yaml):
 | Source | Version | What it is |
 |---|---|---|
-| Goals | both | Goal times typed into games.yaml |
+| Goals | both | Goal times typed in or marked, and likely goals found from kickoffs |
 | Your own times (`must_see`) | both | Any play you want, flashy or not, e.g. `12:30, 55:10` |
 | Focus areas (`focus`) | both | Every logged event of that kind: shots (default), set pieces, turnovers, pressing, counters, crosses/long balls |
 | Crowd noise (`use_sound`) | fast | Loud spikes in the sound. Skipped by itself if the film has no sound or is muted; turn it off for film with music over it |
@@ -110,6 +112,8 @@ price first (about 3-5 cents per moment with Claude Opus 5.5).
 | Watch (free) | `src/auto_analysis.py`, `src/tracking.py`, `src/detector.py`, `src/pitch.py`, `src/teams.py` | The Analyze button: players, ball, teams, pitch positions, turnovers, presses -> the log |
 | Close look (optional) | `src/claude_api.py` | Sends key-moment grids to Claude with your API key: shots, crosses, set pieces |
 | Log format | `src/analyzer.py` | Checks each log entry and flips screen positions to team-relative ones |
+| Marked moments | `src/moments.py` | What the coach marked on film, and goals found from the kickoff that follows |
+| Game story | `src/story.py` | Score, goals one by one, which way it went, every chance and set piece |
 | Stats | `src/aggregate.py` | Possession, heat maps, shapes, shots, goals by position, turnovers |
 | Insights | `src/insights.py` | Strengths, weaknesses, counters, and the game plan |
 | Visuals | `src/visualize.py` | Field drawings and charts |

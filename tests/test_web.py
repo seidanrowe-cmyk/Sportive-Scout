@@ -30,7 +30,7 @@ def fill(**changes):
 
 
 @pytest.mark.parametrize("page", ["/", "/about", "/films", "/films/new", "/settings", "/sample",
-                                  "/sample/us", "/sample/them", "/sample/plan"])
+                                  "/sample/us", "/sample/them", "/sample/plan", "/sample/game"])
 def test_pages_load_with_no_films(site, page):
     assert site.get(page).status_code == 200
 
@@ -47,7 +47,7 @@ def test_adding_a_film_saves_it_and_starts_watching(site):
     assert game["goal_times"] == [{"time": "1:10", "team": "other_team", "position": "ST", "how": "wide"}]
     assert site.get(answer.location).status_code == 200
     assert site.get("/films").status_code == 200
-    for page in ("", "/us", "/them", "/plan"):
+    for page in ("", "/game", "/us", "/them", "/plan"):
         assert site.get("/report" + page).status_code == 200
 
 
@@ -110,3 +110,19 @@ def test_edit_form_shows_the_saved_game_again():
 class _Form(dict):
     def getlist(self, key):
         return [self[key]] if key in self else []
+
+
+def test_marking_a_moment_puts_it_in_the_report_data(site):
+    site.post("/films/new", data=fill())
+    url = "/films/lions_vs_tigers/moments"
+    assert site.get(url).status_code == 200
+    assert site.post(url, data={"do": "add", "time": "0:30", "team": "analyzed_team", "type": "corner",
+                                "note": "<b>short</b>"}).status_code == 302
+    page = site.get(url).text
+    assert "&lt;b&gt;short&lt;/b&gt;" in page and "1:10" in page.replace("01:10", "1:10")
+    assert site.post(url, data={"do": "add", "time": "later", "team": "analyzed_team",
+                                "type": "shot"}).status_code == 422
+    site.post(url, data={"do": "all_shots", "all_shots": "on"})
+    game = games_store._read(config.GAMES_FILE)["games"][0]
+    assert game["all_shots_marked"] is True and len(game["moments"]) == 1
+    assert site.post(url, data={"do": "add"}, headers={"Origin": "https://evil.example"}).status_code == 403

@@ -9,7 +9,7 @@ import yaml
 
 ROOT = Path(__file__).resolve().parent.parent
 # Shown at the bottom of every page, so it's easy to tell which code is running.
-APP_VERSION = "Jan 1, 2027"
+APP_VERSION = "Jan 1, 2027 (game story)"
 FILM_DIR = ROOT / "film"
 FRAMES_DIR = ROOT / "frames"
 LOGS_DIR = ROOT / "logs"

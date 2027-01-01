@@ -14,6 +14,8 @@
   {% if saved == 'yes' %}<p class="banner good" role="status">Saved.{% if ready %} The report was redone with your changes.{% endif %}</p>{% endif %}
   {% if not state.film_found %}<p class="banner" role="alert">The film isn't at {{ game.file }} anymore. If you moved it, <a href="{{ url_for('edit_film', game_id=game.id) }}">point to it again</a>.</p>{% endif %}
 
+  {% if likely and not busy %}<p class="banner good">It found {{ likely }} likely goal{{ '' if likely == 1 else 's' }}. <a href="{{ url_for('mark', game_id=game.id) }}">Check {{ 'it' if likely == 1 else 'them' }} on film</a></p>{% endif %}
+
   <section class="run {{ st }}">
     {% if busy %}
       <h2 data-status>{{ state.label }}</h2>
@@ -56,6 +58,10 @@
   </section>
   {% endif %}
 
+  {% if not busy %}<section class="details mark-link"><h2>Goals, shots and set pieces</h2>
+  <p>{% if marked %}{{ marked }} moment{{ '' if marked == 1 else 's' }} marked. {% endif %}The app follows players and the ball, but it can't see a shot the way you can. Mark them while you watch and the report gets a full shot map, set pieces and the story of the game.</p>
+  <a class="btn plain" href="{{ url_for('mark', game_id=game.id) }}">Mark moments</a></section>{% endif %}
+
   <section class="details">
     <h2>About this film</h2>
     <dl>
@@ -63,7 +69,7 @@
       <div><dt>Shirts</dt><dd>{{ game.analyzed_team_name }} in {{ shirts[0] }}, {{ game.other_team_name }} in {{ shirts[1] }}</dd></div>
       <div><dt>First half</dt><dd>{{ game.analyzed_team_name }} attacking the goal on the {{ game.attacking_direction }}</dd></div>
       <div><dt>Kickoff</dt><dd>{{ game.kickoff_time or '0:00' }}{% if game.second_half_start %}, second half at {{ game.second_half_start }}{% endif %}</dd></div>
-      <div><dt>Goals typed in</dt><dd>{{ game.goal_times|default([], true)|length or 'None' }}</dd></div>
+      <div><dt>Goals marked</dt><dd>{{ game.goal_times|default([], true)|length or 'None' }}</dd></div>
     </dl>
     {% if not busy %}<div class="row"><a class="btn plain" href="{{ url_for('edit_film', game_id=game.id) }}">Change details</a>
     <form method="post" action="{{ url_for('delete', game_id=game.id) }}" data-confirm="Delete this film's report and details? The video file itself stays where it is."><button class="link danger">Delete</button></form></div>{% endif %}

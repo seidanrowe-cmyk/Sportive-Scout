@@ -30,7 +30,12 @@ Coaches have no Claude Code or VS Code, so the app analyzes games itself
   laying a drawing of the pitch over the painted lines (`src/pitch.py` is the rougher
   fallback for films whose lines can't be followed);
   `src/tracking.py` writes log entries + turnovers/presses. No shots: those come
-  from games.yaml goal times or the optional close look.
+  from moments the coach marks or the optional close look.
+- Goals are found from restarts (`moments.find_goals`): both teams in their own halves =
+  kickoff, and the end the game was at just before = who scored. Saved as `likely_goal`
+  events, shown as likely until the coach says yes or no on the Mark moments page. On the
+  U-High film: 5 of 6, all the right team, no false ones; it misses a goal in the last
+  seconds. A typed final score tells the coach how many are missing.
 - Camera: where it stands is learned once per film (`camera.learn`, about a minute),
   then each picture gets a view (pan, tilt, zoom, roll). Saved in
   frames/GAME_ID/tracking/camera.json. A picture that can't be lined up is skipped,
@@ -73,6 +78,8 @@ Sportive-Scout/
   reports/              # markdown reports + PNGs
   sample/               # FAKE demo games (games.yaml committed; logs/reports generated)
   src/
+    moments.py          # marked moments (goals, shots, corners...) + goals found from kickoffs
+    story.py            # one game told in order, for "The game" page and the PDF
     config.py           # loads games.yaml, video time <-> half / game minute
     extract.py          # Pass 1 + Pass 2. --mode regular (every 4s, 2x2 grids) or
                         #   --mode fast (full games: every 8s, 3x3 grids)
@@ -123,6 +130,10 @@ such as a Google Drive folder; read in place via `config.video_path`), `team_ana
 `first_half_end`, `second_half_start`, `game_end` (video times), `final_score`,
 `goal_times` (list of `{time, team, position, how}`), `playoff`,
 `opponent_strength` (weaker/similar/stronger), `notes`.
+Marked on film (the Mark moments page writes these): `moments` (list of `{time, team, type,
+outcome, how, side, position, shirt, spot, note}`, see `src/moments.py`), the same extra
+details on `goal_times`, `all_shots_marked` (true = count shots in the report) and
+`not_goals` (times of found goals the coach turned down). Marked moments win over tracking.
 Pass 2 choices (optional): `focus` (list of shots, set_pieces, turnovers, pressing,
 counters, crosses_long_balls; default [shots]), `must_see` (video times the coach always
 wants a close look at), `use_sound` (fast mode crowd-noise moments, default true).

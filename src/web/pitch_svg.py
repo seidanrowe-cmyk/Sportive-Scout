@@ -4,6 +4,7 @@ right, its left touchline at the top. (src/visualize.py draws the PNGs for the P
 """
 from markupsafe import Markup, escape
 
+from src import config
 from src.visualize import LENGTH, WIDTH, formation_spots
 
 PAD = 2.5
@@ -116,6 +117,66 @@ def shots(items, label, who="us"):
                   f"{label}: {len(items)} shots, {goals} goals.")
 
 
+def blank():
+    """An empty pitch to press a spot on."""
+    return _pitch("", "Pitch, attacking left to right")
+
+
+def spot(shot, who):
+    """A small pitch with one goal on it, the scoring team attacking left to right."""
+    x, y = shot["xy"] if shot["team"] == "analyzed_team" else (100 - v for v in shot["xy"])
+    star = (f'<path class="goal {who}" transform="translate({x * LENGTH / 100:.1f} '
+            f'{y * WIDTH / 100:.1f}) scale(1.9)" d="M0-3 .9-1h2.1L1.3.5 1.9 2.7 0 1.4-1.9 2.7-1.3.5-3-1h2.1z"/>')
+    return _pitch('<g class="over">' + star + "</g>", "Where it was scored from", cls="small")
+
+
+FLOW_W, FLOW_H, FLOW_MID, FLOW_GAP = 1000, 300, 150, 46
+
+
+def flow(bars, goals, names):
+    """Which end the game was played at: bars up = at the goal the first team attacks,
+    down = at the goal it defends. Goals sit on top as balls. One bar = 5 film minutes."""
+    if len(bars) < 3:
+        return None
+    peak = max(0.25, max(abs(b["value"]) for b in bars))
+    width = (FLOW_W - FLOW_GAP) / len(bars)
+    place, marks = {}, []
+    for i, b in enumerate(bars):
+        x = i * width + (FLOW_GAP if b["half"] == 2 else 0)
+        place[i] = x
+        h = max(3, abs(b["value"]) / peak * 92)
+        up = b["value"] >= 0
+        team = names["analyzed_team"] if up else names["other_team"]
+        when = f'{config.format_time(b["from"])} to {config.format_time(b["to"])}'
+        marks.append(f'<g class="bar"><title>{when}: mostly at the end {escape(team)} attack</title>'
+                     f'<rect class="hit" x="{x:.1f}" y="0" width="{width:.1f}" height="{FLOW_H}"/>'
+                     f'<rect class="{"us" if up else "them"}" x="{x + 2:.1f}" '
+                     f'y="{FLOW_MID - h if up else FLOW_MID:.1f}" width="{width - 4:.1f}" '
+                     f'height="{h:.1f}" rx="4"/></g>')
+    for g in goals:
+        i = next((i for i, b in enumerate(bars) if b["from"] <= g["video_seconds"] < b["to"]), None)
+        if i is None:
+            continue
+        b = bars[i]
+        x = place[i] + width * (g["video_seconds"] - b["from"]) / (b["to"] - b["from"])
+        x = min(max(x, 14), FLOW_W - 14)
+        y, line = (34, 46) if g["ours"] else (FLOW_H - 34, FLOW_H - 46)
+        score = "{}\u2013{}".format(*g["running"])
+        marks.append(f'<g class="goalmark {"us" if g["ours"] else "them"}"><title>Goal, '
+                     f'{escape(g["name"])}, {escape(g["timestamp"])}</title>'
+                     f'<path d="M{x:.1f} {line}V{FLOW_MID}"/><circle cx="{x:.1f}" cy="{y}" r="11"/>'
+                     f'<text x="{x:.1f}" y="{y - 17 if g["ours"] else y + 31}">{score}</text></g>')
+    half = next((place[i] for i, b in enumerate(bars) if b["half"] == 2), None)
+    if half is not None:
+        marks.append(f'<text class="half" x="{half - FLOW_GAP / 2:.1f}" y="{FLOW_MID + 6}">HT</text>')
+    a, b = escape(names["analyzed_team"]), escape(names["other_team"])
+    svg = (f'<svg class="flow" viewBox="0 0 {FLOW_W} {FLOW_H}" role="img" aria-label="Which end the '
+           f'game was played at, five minutes at a time. Up: at the goal {a} attack. Down: at the goal '
+           f'{b} attack."><path class="mid" d="M0 {FLOW_MID}H{FLOW_W}"/>{"".join(marks)}</svg>')
+    return Markup(f'<figure class="flow-fig"><p class="end us"><i></i>{a} attacking</p>'
+                  f'<div class="flow-scroll">{svg}</div><p class="end them"><i></i>{b} attacking</p></figure>')
+
+
 # What a finding is about, as an area of the pitch (x, y, width, height in meters),
 # from the attacking team's view.
 AREAS = {"attack_left": (52.5, 0, 52.5, 20), "attack_right": (52.5, 48, 52.5, 20),
@@ -123,7 +184,9 @@ AREAS = {"attack_left": (52.5, 0, 52.5, 20), "attack_right": (52.5, 48, 52.5, 20
          "shooting": (80, 12, 16, 44), "set_piece": (88.5, 13.84, 16.5, 40.32),
          "long_ball": (62, 6, 30, 56), "counter": (35, 8, 60, 52),
          "possession": (35, 4, 45, 60), "press": (70, 4, 35, 60),
-         "few_chances": (80, 12, 25, 44), "solid_defense": (80, 12, 25, 44)}
+         "few_chances": (80, 12, 25, 44), "solid_defense": (80, 12, 25, 44),
+         "fouls": (66, 8, 24, 52), "finishing": (88.5, 13.84, 16.5, 40.32),
+         "wasteful": (88.5, 13.84, 16.5, 40.32), "late": (52.5, 0, 52.5, 68)}
 
 
 def finding_area(tags, who):

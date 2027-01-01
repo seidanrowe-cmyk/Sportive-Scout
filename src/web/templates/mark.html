@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% block title %}Mark moments{% endblock %}
+{% block main %}
+<div class="wrap mark">
+  <p class="crumb"><a href="{{ url_for('film', game_id=game.id) }}">{{ game.analyzed_team_name }} vs {{ game.other_team_name }}</a></p>
+  <h1>Mark moments</h1>
+  <p class="lede">Goals, shots and set pieces you mark here go straight into the report, with a button to play each one.</p>
+  {% if problem %}<p class="banner" role="alert">{{ problem }}</p>{% endif %}
+  {% if left %}<p class="banner">Going by the final score, {{ left }} goal{{ ' is' if left == 1 else 's are' }} still missing here.</p>{% endif %}
+
+  {% if likely %}<section class="likely"><h2>Did these go in?</h2>
+  <p>Both teams lined up for a kickoff just after each of these, so they look like goals.</p>
+  <ul class="chances">{% for g in likely %}<li><button type="button" class="at" data-seek="{{ secs(g.at) - 8 }}">{{ g.at }}</button>
+    <div><b>{{ names[g.team] }}</b></div>
+    <form method="post"><input type="hidden" name="time" value="{{ g.at }}"><input type="hidden" name="team" value="{{ g.team }}"><button class="btn" name="do" value="confirm">Yes, a goal</button> <button class="btn plain" name="do" value="refuse">Not a goal</button></form></li>{% endfor %}</ul></section>{% endif %}
+
+  <div class="marker">
+    <div class="watch">
+      {% if film_found %}<video controls playsinline preload="metadata" src="{{ url_for('video', game_id=game.id) }}#t={{ start }}"></video>
+      <div class="row steps" hidden data-steps><button type="button" class="btn plain" data-skip="-10">Back 10 s</button><button type="button" class="btn plain" data-skip="-2">Back 2 s</button><button type="button" class="btn plain" data-skip="10">On 10 s</button><button type="button" class="btn plain" data-skip="60">On 1 min</button><label>Speed<select data-speed><option value="1">Normal</option><option value="2">2 times</option><option value="4">4 times</option></select></label></div>
+      <p class="problem" hidden data-noplay>This browser can't play this film. Open it in another player and type the times here.</p>
+      {% else %}<p class="banner">The film isn't where it was, so it can't be played here. You can still type times.</p>{% endif %}
+    </div>
+    <form method="post" class="mark-form" id="add">
+      <h2>Add a moment</h2>
+      <div class="time-row"><label>Film time<input name="time" class="time" value="{{ v.time }}" placeholder="46:55" inputmode="numeric" required></label>
+      <button type="button" class="btn plain" hidden data-now>Use the film's time</button></div>
+      <fieldset class="choice"><legend>Team</legend>{% for k, n in names.items() %}<label><input type="radio" name="team" value="{{ k }}" required {% if v.team == k %}checked{% endif %}>{{ n }}</label>{% endfor %}</fieldset>
+      <label>What happened<select name="type">{% for k, t in types.items() %}<option value="{{ k }}" {% if v.type == k %}selected{% endif %}>{{ t }}</option>{% endfor %}</select></label>
+      <div class="pair" data-for="shot"><label>The shot was<select name="outcome"><option value="">Not sure</option>{% for k, t in outcomes.items() %}<option value="{{ k }}">{{ t }}</option>{% endfor %}</select></label></div>
+      <div class="pair"><label data-for="goal shot">It came from<select name="how"><option value="">Not sure</option>{% for k, t in how.items() %}<option value="{{ k }}">{{ t }}</option>{% endfor %}</select></label>
+      <label>Side they attacked down<select name="side"><option value="">Not sure</option>{% for k, t in sides.items() %}<option value="{{ k }}">{{ t }}</option>{% endfor %}</select></label></div>
+      <div class="spot-pick" hidden data-spot><p><b>Where on the pitch?</b> <span class="quiet">Press the spot. The team attacks left to right.</span></p>{{ pitch }}<input type="hidden" name="spot_x"><input type="hidden" name="spot_y"></div>
+      <div class="pair"><label>Shirt number<input name="shirt" inputmode="numeric" maxlength="3" placeholder="If you can read it"></label></div>
+      <label>Note<input name="note" maxlength="300" placeholder="What a coach should see"></label>
+      <p><button class="btn big" name="do" value="add">Add it</button></p>
+    </form>
+  </div>
+
+  <section><h2>Marked so far <small>{{ marked|length }}</small></h2>
+  {% if marked %}<ul class="chances">{% for m in marked %}<li><button type="button" class="at" data-seek="{{ secs(m.time) - 4 }}">{{ m.time }}</button><div><b>{{ types[m.type] }}</b> <span>{{ names[m.team] }}{% if m.outcome %}, {{ outcomes[m.outcome]|lower }}{% endif %}{% if m.how %}, {{ how[m.how]|lower }}{% endif %}</span>{% if m.note %}<p>{{ m.note }}</p>{% endif %}</div>
+  <form method="post"><input type="hidden" name="time" value="{{ m.time }}"><input type="hidden" name="team" value="{{ m.team }}"><input type="hidden" name="type" value="{{ m.type }}"><button class="link danger" name="do" value="remove" aria-label="Remove the {{ types[m.type]|lower }} at {{ m.time }}">Remove</button></form></li>{% endfor %}</ul>
+  {% else %}<p>Nothing yet. Goals are the best place to start.</p>{% endif %}
+  <form method="post" class="all-shots"><label class="check"><input type="checkbox" name="all_shots" {% if game.all_shots_marked %}checked{% endif %}>I marked every shot of the game, so count them in the report</label><button class="btn plain" name="do" value="all_shots">Save</button></form>
+  </section>
+  <p><a class="btn big" href="{{ url_for('film', game_id=game.id) }}">Done</a></p>
+</div>
+{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='mark.js') }}?v={{ version|urlencode }}" defer></script>{% endblock %}

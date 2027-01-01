@@ -11,7 +11,7 @@ from collections import Counter
 
 import numpy as np
 
-from src import config
+from src import config, moments
 from src.analyzer import load_log
 
 PASS1_INTERVAL = 4          # seconds between Pass 1 frames (see extract.py)
@@ -103,7 +103,8 @@ def game_stats(game, logs_dir=config.LOGS_DIR, mirrored=False):
         "frames_wide": len(wide),
         # The free tracking can't see shots. Counting them (and saying there were
         # few) only makes sense when something that can see them watched it all.
-        "shots_counted": bool(scan) and all(e.get("source_detail") != "tracking" for e in scan),
+        "shots_counted": bool(scan) and (bool(game.get("all_shots_marked"))
+                                         or all(e.get("source_detail") != "tracking" for e in scan)),
         "close_looks": len(_pass2_windows(log)),
         "minutes_covered": sum(covers(e) for e in scan) / 60,
         "avg_confidence": float(np.mean([e["confidence"] for e in wide])) if wide else 0.0,
@@ -126,7 +127,12 @@ def game_stats(game, logs_dir=config.LOGS_DIR, mirrored=False):
     }
     for e in wide:
         _add_frame(stats, e)
-    stats["events"] = _collect_events(game, log)
+    marked = moments.events(game)
+    stats["events"] = moments.merge(_collect_events(game, log), marked,
+                                    only_marked_shots=bool(game.get("all_shots_marked")))
+    stats["marked"] = len(marked)
+    stats["flow"] = [(e["half"], e["video_seconds"], e["ball_xy"][0], covers(e), e["possession"])
+                     for e in scan if e.get("ball_xy")]
     stats["shots"] = _shots_with_yaml_goals(game, stats["events"])
     return stats
 
@@ -221,6 +227,12 @@ def _shots_with_yaml_goals(game, events):
     games.yaml goals can say `team`, `position` and `how` so a goal is never lost.
     """
     shots = [e for e in events if e["type"] == "shot"]
+    for likely in moments.open_goals(game, events):
+        t = config.parse_time(likely["at"])
+        shots.append({"type": "shot", "team": likely["team"], "outcome": "goal", "likely": True,
+                      "position": "unknown", "build_up": "unknown", "game_id": game["id"],
+                      "timestamp": likely["at"], "video_seconds": t,
+                      "game_minute": config.game_minute(game, t), "zone": None, "xy": None})
     for goal in game["goal_times"]:
         team = goal.get("team", "analyzed_team")
         t = goal.get("seconds")
@@ -239,7 +251,7 @@ def _shots_with_yaml_goals(game, events):
             "game_minute": config.game_minute(game, t) if t is not None else None,
             "zone": None, "xy": None, "from_yaml": True,
         })
-    return shots
+    return sorted(shots, key=lambda s: s["video_seconds"] or 0)
 
 
 # ---------- whole-team profile ----------
@@ -261,6 +273,8 @@ def mirror_game(game):
                          for g in game["goal_times"]]
     out["opponent_strength"] = FLIP_STRENGTH.get(game.get("opponent_strength"),
                                                  game.get("opponent_strength"))
+    out["moments"] = [dict(m, team=OTHER.get(m.get("team"), m.get("team")))
+                      for m in game.get("moments") or [] if isinstance(m, dict)]
     score = str(game.get("final_score") or "").split("-")
     if len(score) == 2:
         out["final_score"] = f"{score[1].strip()}-{score[0].strip()}"
@@ -318,6 +332,8 @@ def team_profile(cfg, team_name, logs_dir=config.LOGS_DIR):
         "minutes_covered": sum(s["minutes_covered"] for s in per_game),
         "shots_counted": bool(per_game) and all(s["shots_counted"] for s in per_game),
         "close_looks": sum(s["close_looks"] for s in per_game),
+        "marked": sum(s["marked"] for s in per_game),
+        "per_game": [dict(s, game=g) for g, s in zip(games, per_game)],
     }
     profile["avg_confidence"] = (
         sum(s["avg_confidence"] * s["frames_wide"] for s in per_game) / profile["frames_wide"]
@@ -332,7 +348,7 @@ def team_profile(cfg, team_name, logs_dir=config.LOGS_DIR):
         if len(average_positions(profile[key])) > 11:     # films with different formations:
             profile[key] = max((s[key] for s in per_game),          # draw the one seen most
                                key=lambda spots: sum(map(len, spots.values())))
-    events = [e for s in per_game for e in s["events"] if e["type"] != "shot"]
+    events = [e for s in per_game for e in s["events"] if e["type"] not in ("shot", "likely_goal")]
     shots = [e for s in per_game for e in s["shots"]]
     profile["events_for"] = [e for e in events if e.get("team") == "analyzed_team"]
     profile["events_against"] = [e for e in events if e.get("team") == "other_team"]

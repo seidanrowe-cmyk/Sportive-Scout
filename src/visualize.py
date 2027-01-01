@@ -231,6 +231,41 @@ def position_group(position):
     return None
 
 
+FLOW_UP, FLOW_DOWN = "#00673F", "#E8743B"      # checked: told apart by color-blind readers
+
+
+def flow_chart(bars, goals, ours, theirs):
+    """Which end the game was played at, five minutes a bar (see story.flow)."""
+    if len(bars) < 3:
+        return None
+    fig, ax = plt.subplots(figsize=(10, 2.5))
+    gap = [0.6 if b["half"] == 2 else 0 for b in bars]
+    peak = max(0.25, max(abs(b["value"]) for b in bars))
+    for i, b in enumerate(bars):
+        ax.bar(i + gap[i], b["value"] / peak, width=0.88,
+               color=FLOW_UP if b["value"] >= 0 else FLOW_DOWN)
+    for g in goals:
+        i = next((i for i, b in enumerate(bars) if b["from"] <= g["video_seconds"] < b["to"]), None)
+        if i is None:
+            continue
+        side = 1 if g["ours"] else -1
+        x = i + gap[i] - 0.5 + (g["video_seconds"] - bars[i]["from"]) / (bars[i]["to"] - bars[i]["from"])
+        ax.plot([x, x], [0, side * 1.25], color="#12211B", lw=1, ls=":")
+        ax.plot(x, side * 1.3, "o", ms=9, mfc="white", mec="#12211B", mew=2.5)
+        ax.text(x, side * 1.72, "{}\u2013{}".format(*g["running"]), ha="center", va="center",
+                fontsize=10, color="#12211B")
+    ax.axhline(0, color="#51605A", lw=1)
+    half = next((i for i, b in enumerate(bars) if b["half"] == 2), None)
+    if half:
+        ax.text(half - 0.2, 0.08, "HT", ha="center", fontsize=9, color="#51605A")
+    ax.text(-0.5, 2.25, f"{ours} attacking", fontsize=10, color="#12211B", fontweight="bold")
+    ax.text(-0.5, -2.1, f"{theirs} attacking", fontsize=10, color="#12211B", fontweight="bold")
+    ax.set_ylim(-2.15, 2.5)
+    ax.set_xlim(-0.7, len(bars) + 0.5)
+    ax.axis("off")
+    return fig
+
+
 def shot_map(shots, title, against=False):
     """Shots by spot. Color = shooter's position group, shape = outcome."""
     fig, ax = _figure(title)

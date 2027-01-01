@@ -2,10 +2,12 @@
 
 Pages (US Letter, always light so it prints cleanly):
   1. Summary: the 3 takeaways and the drill (same picks as the Summary page).
-  2. Game plan: attack, defend, fix, set pieces, first 15 minutes. With a lot to say,
+  2. The game, for each film: score, goals one by one, which way it went, numbers, and
+     every chance and set piece someone marked.
+  3. Game plan: attack, defend, fix, set pieces, first 15 minutes. With a lot to say,
      the bench checklist moves to a page of its own.
-  3. Opponent scouting page: key numbers, two field drawings, strengths/weaknesses.
-  4. Our team page: the same, for our own film.
+  4. Opponent scouting page: key numbers, two field drawings, strengths/weaknesses.
+  5. Our team page: the same, for our own film.
 
 Built only with matplotlib (already used for the charts), so there is nothing
 new to install. Usage:
@@ -25,7 +27,7 @@ from matplotlib.backends.backend_pdf import PdfPages
 from matplotlib.patches import Circle, FancyBboxPatch
 from matplotlib.textpath import text_to_path
 
-from src import coach_summary, config, sample_data
+from src import coach_summary, config, sample_data, story
 from src import visualize as viz
 from src.aggregate import team_profile
 from src.insights import game_plan, strengths, weaknesses
@@ -115,6 +117,7 @@ class Page:
 
     def checkbox(self, s):
         """A square to tick with a pen, and what to check."""
+        _room(self, 0.5)
         x0, y0 = self._xy(MARGIN, self.y + 0.17)
         self.fig.add_artist(FancyBboxPatch((x0, y0), 0.14 / PAGE_W, 0.14 / PAGE_H, fill=False,
                                            boxstyle="square,pad=0", edgecolor=INK_2, lw=0.9,
@@ -192,7 +195,95 @@ def summary_page(pdf, us, them):
     pg.finish()
 
 
-# ---------- page 2: game plan ----------
+# ---------- page 2: the story of each game ----------
+
+def game_page(pdf, s):
+    """One film told in order. Long games run on to a second page."""
+    ours, theirs = s["names"]["analyzed_team"], s["names"]["other_team"]
+    pg = Page(pdf, f"{ours} {s['final'][0]}\u2013{s['final'][1]} {theirs}", s["headline"])
+    if s["goals"]:
+        pg.text("Goal by goal", size=14, weight="wide", gap=0.08)
+    for g in s["goals"]:
+        how = f", {g['how'].lower()}" if g["how"] else ""
+        check = " (found by the app, not checked)" if g.get("likely") else ""
+        _timed(pg, g["timestamp"], f"{g['running'][0]}\u2013{g['running'][1]}  {g['name']}{how}{check}",
+               g.get("note"))
+    figure = viz.flow_chart(s["flow"], s["goals"], ours, theirs)
+    if figure:
+        pg.y += 0.12
+        _room(pg, 2.7)
+        pg.text("Which way it went", size=14, weight="wide", gap=0.02)
+        pg.text("Five film minutes a bar. A tall bar means it was played near the goal that team "
+                "attacks.", size=9.5, color=INK_2, gap=0.06)
+        pg.y += pg.image(figure, MARGIN, TEXT_W) + 0.2
+    _room(pg, 0.5 + 0.26 * len(s["numbers"]))
+    pg.text("In numbers", size=14, weight="wide", gap=0.06)
+    _row(pg, "", ("First half", "Second half", "Game"), "bold")
+    for label, pairs in s["numbers"]:
+        _row(pg, label, [f"{a} to {b}" for a, b in pairs])
+    pg.text(f"{ours} first, then {theirs}.", size=9, color=INK_2, gap=0.2)
+    if s["shots_counted"] and s["shots"]:
+        _room(pg, 1.2)
+        pg.text("Every chance", size=14, weight="wide", gap=0.08)
+        for c in s["shots"]:
+            how = story.moments.HOW.get(c.get("build_up"))
+            _timed(pg, c["timestamp"], f"{s['names'][c['team']]}, {story.outcome_words(c).lower()}"
+                   + (f", {how.lower()}" if how else ""), None if c.get("outcome") == "goal" else c.get("note"))
+    _set_pieces(pg, s)
+    pg.finish()
+
+
+def _set_pieces(pg, s):
+    """Both teams' corners, free kicks and penalties, side by side."""
+    sides = [(name, [e for e in s["set_pieces"] if e["team"] == team])
+             for team, name in s["names"].items()]
+    longest = max(len(items) for _, items in sides)
+    if not longest:
+        return
+    pg.y += 0.1
+    _room(pg, min(8, 0.8 + 0.24 * longest))
+    pg.text("Corners, free kicks and penalties", size=14, weight="wide", gap=0.08)
+    top = pg.y
+    for i, (name, items) in enumerate(sides):
+        x, pg.y = MARGIN + i * TEXT_W / 2, top
+        pg.text(name, size=10.5, weight="bold", x=x, gap=0.05)
+        for e in items[:30]:                     # one page's worth; the website has them all
+            line = pg.y
+            pg.text(e["timestamp"], size=10, weight="bold", color=GREEN, x=x, gap=0)
+            pg.y = line
+            side = {"left": ", left", "right": ", right", "center": ", middle"}.get(e.get("side"), "")
+            pg.text(e["label"] + side + (f": {e['result']}" if e["result"] else ""),
+                    size=10, x=x + 0.7, gap=0.04)
+
+
+def _room(pg, inches):
+    """Start a new page when what comes next would be cut in two."""
+    if pg.y + inches > BOTTOM:
+        pg._continue()
+
+
+def _timed(pg, time, head, note=None):
+    """A film time on the left, what happened on the right."""
+    lines = len(wrap_lines(note, TEXT_W - 0.75, 9.5)) if note else 0
+    _room(pg, (10.5 + 9.5 * lines) * 1.42 / 72)
+    top = pg.y
+    pg.text(time, size=10.5, color=GREEN, weight="bold", gap=0)
+    pg.y = top
+    pg.text(head, size=10.5, weight="bold", x=MARGIN + 0.75, gap=0)
+    if note:
+        pg.text(note, size=9.5, color=INK_2, x=MARGIN + 0.75, gap=0)
+    pg.y += 0.07
+
+
+def _row(pg, label, cells, weight="normal"):
+    top = pg.y
+    pg.text(label, size=10.5, gap=0, width=3)
+    for i, cell in enumerate(cells):
+        pg.y = top
+        pg.text(cell, size=10.5, weight=weight, x=MARGIN + 3.1 + i * 1.4, gap=0.05)
+
+
+# ---------- page 3: game plan ----------
 
 def plan_page(pdf, us, them):
     plan = game_plan(us, them)
@@ -233,7 +324,7 @@ def plan_page(pdf, us, them):
     pg.finish()
 
 
-# ---------- pages 3-4: team pages ----------
+# ---------- last pages: both teams ----------
 
 def _shots_known(p):
     return p.get("shots_counted", True) or p.get("close_looks")
@@ -317,6 +408,8 @@ def build_pdf(us, them):
     try:
         with matplotlib.rc_context({"pdf.fonttype": 42}), PdfPages(buf) as pdf:
             summary_page(pdf, us, them)
+            for s in story.games(us, them):
+                game_page(pdf, s)
             plan_page(pdf, us, them)
             team_page(pdf, them, "The opponent")
             team_page(pdf, us, "Our team")

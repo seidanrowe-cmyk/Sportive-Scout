@@ -95,7 +95,7 @@
 
   <section>
     <h2>Goals <small>optional</small></h2>
-    <p>Sportive Scout can't see goals by itself. Type the film time of each one and it goes into the report.</p>
+    <p>Type the film time of any goal you know. Sportive Scout also looks for goals by the kickoffs after them, and asks you to check what it found.</p>
     <div data-goals>{% for g in v.goals %}{{ goal_row(g) }}{% endfor %}</div>
     <template data-goal-template>{{ goal_row({'time': '', 'team': 'analyzed_team', 'position': '', 'how': ''}) }}</template>
     {{ err('goals') }}

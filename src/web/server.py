@@ -6,7 +6,8 @@ Pages
     /                    what Sportive Scout is (first visit), or your films
     /films               your films and the matchup
     /films/new           add a film        /films/<id>   one film: analyze, check, fix
-    /report/...          summary, both teams, game plan, PDF
+    /films/<id>/moments  watch and mark goals, shots and set pieces
+    /report/...          summary, the game, both teams, game plan, PDF
     /sample/...          the same report with made-up teams
     /settings            the optional Claude key
 
@@ -24,11 +25,11 @@ from flask import (Flask, abort, jsonify, redirect, render_template, request,
                    send_file, url_for)
 
 from src import (auto_analysis, config, coach_pdf, drive_link, file_picker, games_store,
-                 jobs as jobs_module, local_videos, sample_data, video_check)
+                 jobs as jobs_module, local_videos, moments, sample_data, video_check)
 from src.aggregate import has_report, same_team, team_profile
-from src.analyzer import log_path
+from src.analyzer import load_log, log_path
 from src.visualize import slugify
-from src.web import film as film_module, forms, report_view
+from src.web import film as film_module, forms, pitch_svg, report_view
 
 UPLOAD_LIMIT = 1024 ** 3
 STATIC = Path(__file__).parent / "static"
@@ -164,6 +165,12 @@ def game_state(app, game):
             "film_found": exists, "label": STATUS_WORDS[status]}
 
 
+def likely_goals(game):
+    """Goals the tracking thinks it found that nobody has checked yet."""
+    log = load_log(game["id"])
+    return moments.open_goals(game, [e for entry in log for e in entry.get("events", [])])
+
+
 STATUS_WORDS = {"waiting": "Waiting", "running": "Watching", "stopping": "Stopping",
                 "failed": "Needs a look", "quick": "First 5 minutes only", "done": "Report ready",
                 "paused": "Stopped partway", "new": "Not watched yet"}
@@ -247,13 +254,34 @@ def _pages(app):
         in_matchup = all(any(same_team(t, n) for n in m.values())
                          for t in (game["analyzed_team_name"], game["other_team_name"]))
         return render_template(
-            "film.html", game=game, state=game_state(app, game), in_matchup=in_matchup,
+            "film.html", likely=len(likely_goals(game)), marked=len(moments.marked(game)), game=game, state=game_state(app, game), in_matchup=in_matchup,
             shirts=(forms.shirt(game["kit_colors"].get("analyzed_team")),
                     forms.shirt(game["kit_colors"].get("other_team"))),
             swatch=dict(forms.SWATCHES), key=bool(api_key()),
             claude_cost=auto_analysis.max_close_look_cost(),
             check=int(check.stat().st_mtime) if check.exists() else None,
             format_time=config.format_time, saved=request.args.get("saved"))
+
+    @app.route("/films/<game_id>/moments", methods=["GET", "POST"])
+    def mark(game_id):
+        game = find_game(load(), game_id)
+        problem, values = None, {"team": "", "time": "", "type": "goal"}
+        if request.method == "POST":
+            fields, problem = forms.mark(request.form, game)
+            if not problem:
+                games_store.update_game(game_id, fields, config.GAMES_FILE)
+                return redirect(url_for("mark", game_id=game_id))
+            values.update({k: request.form.get(k, "") for k in values})
+        known, total = len(game["goal_times"]), moments.score(game)
+        likely = likely_goals(game)
+        return render_template(
+            "mark.html", game=game, problem=problem, v=values, likely=likely, known=known,
+            names={"analyzed_team": game["analyzed_team_name"], "other_team": game["other_team_name"]},
+            marked=moments.marked(game), types=moments.TYPES, outcomes=moments.OUTCOMES,
+            how=moments.HOW, sides=moments.SIDES, pitch=pitch_svg.blank(),
+            left=max(0, sum(total) - known - len(likely)) if total else 0,
+            start=int(game["kickoff_s"] or 0), film_found=config.video_path(game).is_file(),
+            ), 422 if problem else 200
 
     @app.post("/films/<game_id>/start")
     def start(game_id):
@@ -384,6 +412,10 @@ def _report_pages(app):
     @app.get("/<any(report,sample):source>/<any(us,them):side>")
     def team(source, side):
         return render(source, side, "report_team.html")
+
+    @app.get("/<any(report,sample):source>/game")
+    def game_story(source):
+        return render(source, "game", "report_game.html")
 
     @app.get("/<any(report,sample):source>/plan")
     def plan(source):

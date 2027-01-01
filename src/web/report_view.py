@@ -1,5 +1,5 @@
 """What each report page shows: the findings in coach words plus their pitch diagrams."""
-from src import coach_summary
+from src import coach_summary, story
 from src.insights import context_notes, enough, game_plan, strengths, weaknesses
 from src.visualize import share
 from src.web import pitch_svg as pitch
@@ -61,7 +61,31 @@ def plan(us, them):
     return {"plan": game_plan(us, them)}
 
 
-PAGES = {"summary": summary, "plan": plan,
+def game(us, them):
+    """The story of every film these teams play in."""
+    stories = story.games(us, them)
+    for s in stories:
+        ours = dict(names=(s["names"]["analyzed_team"], s["names"]["other_team"]))
+        for g in s["goals"]:
+            g["spot"] = pitch.spot(g, "us" if g["ours"] else "them") if g.get("xy") else None
+        s.update(ours, flow_chart=pitch.flow(s["flow"], s["goals"], s["names"]),
+                 maps=[pitch.shots(_as_attacking([x for x in s["shots"] if x["team"] == team], team),
+                                   f"Shots by {s['names'][team]}", who)
+                       for team, who in (("analyzed_team", "us"), ("other_team", "them"))])
+        for shot in s["shots"]:
+            shot["result"] = story.outcome_words(shot)
+            shot["how"] = story.moments.HOW.get(shot.get("build_up"))
+    return {"stories": stories}
+
+
+def _as_attacking(shots, team):
+    """Every shot map shows the team that shot going left to right."""
+    if team == "analyzed_team":
+        return shots
+    return [dict(s, xy=[100 - s["xy"][0], 100 - s["xy"][1]]) if s.get("xy") else s for s in shots]
+
+
+PAGES = {"summary": summary, "game": game, "plan": plan,
          "us": lambda us, them: _team(us, "us"), "them": lambda us, them: _team(them, "them")}
 
 

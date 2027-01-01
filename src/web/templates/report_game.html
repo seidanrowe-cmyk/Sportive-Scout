@@ -1,0 +1,54 @@
+{% extends "report_base.html" %}
+{% macro play(s, t, label=None) %}{% if source == 'report' %}<button type="button" class="at" data-play="{{ s.game_id }}" data-t="{{ secs(t) }}">{{ label or t }}</button>{% else %}<b class="at">{{ t }}</b>{% endif %}{% endmacro %}
+{% block report %}
+{% if not stories %}<h1>The game</h1><p class="lede">No film has been watched yet. <a href="{{ url_for('films') }}">Go to your films</a></p>{% endif %}
+{% for s in stories %}
+<article class="story">
+<h1 class="result"><span>{{ s.names[0] }}</span> <b>{{ s.final[0] }}–{{ s.final[1] }}</b> <span>{{ s.names[1] }}</span></h1>
+{% if s.headline %}<p class="lede">{{ s.headline }}</p>{% endif %}
+{% if source == 'report' %}
+{% if s.likely %}<p class="banner good">{{ s.likely }} of these goals {{ 'was' if s.likely == 1 else 'were' }} found by watching for kickoffs. <a href="{{ url_for('mark', game_id=s.game_id) }}">Check {{ 'it' if s.likely == 1 else 'them' }} on film</a>, it takes a minute.</p>{% endif %}
+{% if s.missing %}<p class="banner">The score says {{ s.final[0] + s.final[1] }} goals, and {{ s.goals|length or 'none' }} {{ 'has' if s.goals|length == 1 else 'have' }} been found. <a href="{{ url_for('mark', game_id=s.game_id) }}">Add the missing {{ 'one' if s.missing == 1 else s.missing }}</a></p>{% endif %}
+{% endif %}
+
+<section><h2>Goal by goal</h2>
+{% if s.goals %}<ol class="goal-list">{% for g in s.goals %}
+<li class="{{ 'us' if g.ours else 'them' }}">
+  {% if source == 'report' %}<button type="button" class="shotframe" data-play="{{ s.game_id }}" data-t="{{ secs(g.timestamp) }}" aria-label="Play the goal at {{ g.timestamp }}"><img loading="lazy" src="{{ url_for('still', game_id=s.game_id, t=secs(g.timestamp)) }}" alt=""></button>{% endif %}
+  <div><p class="kind">{{ g.name }} <span>{{ g.timestamp }}{% if g.how %}, {{ g.how|lower }}{% endif %}</span></p>
+  <p class="running">{{ g.running[0] }}–{{ g.running[1] }}</p>
+  {% if g.note %}<p>{{ g.note }}</p>{% elif g.likely %}<p class="quiet">Found from the kickoff after it. Not checked yet.</p>{% endif %}</div>
+  {% if g.spot %}{{ g.spot }}{% endif %}
+</li>{% endfor %}</ol>{% else %}<p>No goals marked on this film.</p>{% endif %}
+</section>
+
+{% if s.flow_chart %}<section><h2>Which way it went</h2>
+<p class="quiet">Each bar is five minutes of film. A tall bar means the game was played near the goal that team attacks. Balls are goals.</p>
+{{ s.flow_chart }}</section>{% endif %}
+
+<section><h2>In numbers</h2>
+<div class="scroll"><table class="compare"><caption class="quiet">{{ s.names[0] }} first, then {{ s.names[1] }}.</caption>
+<thead><tr><th scope="col"></th><th scope="col">First half</th><th scope="col">Second half</th><th scope="col">Game</th></tr></thead>
+<tbody>{% for label, pairs in s.numbers %}<tr><th scope="row">{{ label }}</th>{% for a, b in pairs %}<td>{{ a }} <i>to</i> {{ b }}</td>{% endfor %}</tr>{% endfor %}</tbody></table></div>
+{% if not s.shots_counted %}<p class="quiet">Shots and corners aren't counted by the free analysis.{% if source == 'report' %} <a href="{{ url_for('mark', game_id=s.game_id) }}">Mark them on film</a> and they show up here.{% endif %}</p>{% endif %}
+</section>
+
+{% if s.shots_counted and s.shots %}<section><h2>Every chance</h2><p class="quiet dir">Both teams drawn attacking left to right →</p>
+<div class="two">{% for map in s.maps %}<div><h3>{{ s.names[loop.index0] }}</h3>{{ map or 'None seen.' }}</div>{% endfor %}</div>
+<p class="quiet">Star: goal. Filled dot: on target. Ring: missed or blocked.</p>
+<ul class="chances">{% for c in s.shots %}<li class="{{ 'us' if c.team == 'analyzed_team' else 'them' }}">{{ play(s, c.timestamp) }}<div><b>{{ s.names[0] if c.team == 'analyzed_team' else s.names[1] }}</b> <span>{{ c.result }}{% if c.how %}, {{ c.how|lower }}{% endif %}</span>{% if c.note %}<p>{{ c.note }}</p>{% endif %}</div></li>{% endfor %}</ul>
+</section>{% endif %}
+
+{% if s.starts %}<section><h2>How chances started</h2>
+<div class="scroll"><table class="compare"><thead><tr><th scope="col"></th><th scope="col">{{ s.names[0] }}</th><th scope="col">{{ s.names[1] }}</th></tr></thead>
+<tbody>{% for label, shots, goals in s.starts %}<tr><th scope="row">{{ label }}</th>{% for n in shots %}<td>{{ n or '–' }}{% if goals[loop.index0] %} <i>({{ goals[loop.index0] }} {{ 'goal' if goals[loop.index0] == 1 else 'goals' }})</i>{% endif %}</td>{% endfor %}</tr>{% endfor %}</tbody></table></div></section>{% endif %}
+
+{% if s.set_pieces %}<section><h2>Corners, free kicks and penalties</h2>
+<div class="two">{% for team in ('analyzed_team', 'other_team') %}<div><h3>{{ s.names[loop.index0] }}</h3><ul class="chances">{% for e in s.set_pieces if e.team == team %}<li>{{ play(s, e.timestamp) }}<div><b>{{ e.label }}</b>{% if e.side %} <span>{{ {'left': 'from their left', 'right': 'from their right', 'center': 'from the middle'}[e.side] }}</span>{% endif %}{% if e.result %} <em class="{{ e.result }}">{{ 'Goal' if e.result == 'goal' else 'Shot' }}</em>{% endif %}{% if e.note %}<p>{{ e.note }}</p>{% endif %}</div></li>{% endfor %}</ul></div>{% endfor %}</div></section>{% endif %}
+
+{% if s.players %}<section><h2>Players to know</h2>
+<ul class="chances players">{% for team, shirt, items in s.players %}<li class="{{ 'us' if team == 'analyzed_team' else 'them' }}"><b class="shirt">{{ shirt }}</b><div><b>{{ s.names[0] if team == 'analyzed_team' else s.names[1] }}</b>{% for e in items %}<p>{{ play(s, e.timestamp) }} {{ e.note or '' }}</p>{% endfor %}</div></li>{% endfor %}</ul>
+<p class="quiet">Only shirt numbers that could be read on film.</p></section>{% endif %}
+</article>
+{% endfor %}
+{% endblock %}

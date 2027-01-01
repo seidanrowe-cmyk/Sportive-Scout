@@ -1,5 +1,5 @@
 """The add / edit game form: read it, check it, and turn it into a games.yaml entry."""
-from src import config, games_store
+from src import config, games_store, moments
 
 SWATCHES = [("white", "#f7f7f5"), ("black", "#1c1c1e"), ("gray", "#8a8d91"), ("navy", "#1f2a52"),
             ("dark blue", "#24408f"), ("light blue", "#7fb6e6"), ("red", "#c52a33"),
@@ -8,7 +8,8 @@ SWATCHES = [("white", "#f7f7f5"), ("black", "#1c1c1e"), ("gray", "#8a8d91"), ("n
 COLORS = [name for name, _ in SWATCHES]
 POSITIONS = ["GK", "CB", "LB", "RB", "DM", "CM", "AM", "LW", "RW", "ST"]
 HOW = [("wide", "From wide"), ("central", "Through the middle"), ("counter", "Counter"),
-       ("set_piece", "Set piece"), ("long_ball", "Long ball"), ("press", "Won it high")]
+       ("set_piece", "Set piece"), ("long_ball", "Long ball"), ("press", "Won it high"),
+       ("penalty", "Penalty")]
 LONG_FILM = 60 * 60          # a film longer than this has a halftime in it
 
 
@@ -118,7 +119,7 @@ def to_fields(v, old=None):
     def kit(color, before):
         return before if before and shirt(before) == color else f"{color} shirts"
     kits = (old or {}).get("kit_colors") or {}
-    goals = []
+    goals, details = [], {seconds(str(g.get("time") or "")): g for g in (old or {}).get("goal_times", [])}
     for g in v["goals"]:
         goal = {"time": g["time"], "team": "other_team" if g["team"] == "other_team"
                 else "analyzed_team"}
@@ -126,6 +127,8 @@ def to_fields(v, old=None):
             goal["position"] = g["position"]
         if g["how"] in dict(HOW):
             goal["how"] = g["how"]
+        before = details.get(seconds(g["time"])) or {}     # the side, spot and note marked earlier
+        goal.update({k: before[k] for k in moments.DETAILS if k in before})
         goals.append(goal)
     return {"file": v["file"], "team_analyzed": "us" if v["mine"] == "yes" else "opponent",
             "analyzed_team_name": v["team"], "other_team_name": v["other"],
@@ -142,3 +145,52 @@ def to_fields(v, old=None):
 def new_entry(v, taken):
     fields = to_fields(v)
     return dict({"id": games_store.make_game_id(v["team"], v["other"], taken)}, **fields)
+
+
+# ---------- the Mark moments page ----------
+
+def mark(form, game):
+    """What the coach pressed -> (fields to save in games.yaml, problem or None)."""
+    def same(a, b):
+        return all(a.get(k) == b.get(k) for k in ("team", "type")) and \
+            seconds(str(a.get("time") or "")) == seconds(str(b.get("time") or ""))
+    do = form.get("do")
+    if do == "all_shots":
+        return {"all_shots_marked": form.get("all_shots") == "on"}, None
+    one = {k: form.get(k, "").strip() for k in
+           ("time", "team", "type", "how", "side", "outcome", "shirt", "note")}
+    if do in ("confirm", "refuse"):
+        one["type"] = "goal"
+    if one["type"] != "shot":
+        one.pop("outcome")
+    if one["type"] not in ("shot", "goal"):
+        one.pop("how")
+    try:
+        one["spot"] = [float(form.get("spot_x") or ""), float(form.get("spot_y") or "")]
+    except ValueError:
+        pass
+    found = moments.clean(one)
+    if not found:
+        return {}, ("Pick the team." if one["team"] not in moments.TEAMS
+                    else "Type the film time like 46:55.")
+    if do == "refuse":
+        return {"not_goals": (game.get("not_goals") or []) + [found["time"]]}, None
+    if do != "remove" and config.half_for(game, seconds(found["time"])) == 0:
+        return {}, "That time is before kickoff, at halftime or after the final whistle."
+    goals = [{k: v for k, v in g.items() if k != "seconds"} for g in game["goal_times"]]
+    others = list(game.get("moments") or [])
+    if found["type"] == "goal":
+        goals = [g for g in goals if not same(dict(g, type="goal", team=g.get("team", "analyzed_team")), found)]
+    else:
+        others = [m for m in others if not same(m, found)]
+    if do != "remove":
+        kind = found["type"]
+        if kind == "goal":
+            goals.append({k: v for k, v in found.items() if k != "type"})
+        else:
+            others.append(found)
+    return {"goal_times": sorted(goals, key=_film_order), "moments": sorted(others, key=_film_order)}, None
+
+
+def _film_order(moment):
+    return seconds(str(moment.get("time") or "")) or 0

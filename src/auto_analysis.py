@@ -27,7 +27,7 @@ import time
 
 import numpy as np
 
-from src import analyzer, camera, config, extract, ffmpeg_tools, pitch, tracking
+from src import analyzer, camera, config, extract, ffmpeg_tools, moments, pitch, tracking
 from src.detector import Detector
 
 MAX_WIDTH = 6500          # frames are never read wider than this
@@ -319,6 +319,7 @@ def build_log(game, observations):
     for i, r in enumerate(raw):
         entries.append(analyzer.normalize_entry(r, game, 1, i // BATCH_SIZE + 1, cells))
         entries[-1]["source_detail"] = "tracking"
+    moments.add_found_goals(game, entries)
     n_batches = (len(entries) + BATCH_SIZE - 1) // BATCH_SIZE
     analyzer.replace_pass_log(game["id"], 1, entries, n_batches)
     _write_pass1_manifest(game, observations, entries)

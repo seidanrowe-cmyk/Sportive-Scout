@@ -22,8 +22,10 @@ def profile(team="Team", minutes=90, **overrides):
         "spots_in": {}, "spots_out": {},
         "events_for": [], "events_against": [],
         # 9 shots each way per 90: neither "a lot" nor "few"
-        "shots_for": [shot("analyzed_team") for _ in range(9)],
-        "shots_against": [shot("other_team") for _ in range(9)],
+        "shots_for": [shot("analyzed_team", "goal" if i < 2 else "on_target",
+                            position="CM" if i == 1 else "ST") for i in range(9)],
+        "shots_against": [shot("other_team", "goal" if i < 2 else "on_target",
+                            position="CM" if i == 1 else "ST") for i in range(9)],
     }
     p.update(overrides)
     aggregate._add_summary(p)

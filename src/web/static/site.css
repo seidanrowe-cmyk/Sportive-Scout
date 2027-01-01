@@ -161,3 +161,34 @@ input[type=range]{width:100%;height:44px;accent-color:var(--green);margin:.25rem
 
 /* settings: room between its two parts */
 .settings section{margin-top:2.25rem}.settings .btn{margin-top:.5rem}
+
+/* the story of a game */
+.story+.story{margin-top:5rem;padding-top:3rem;border-top:1px solid var(--line)}.story>section{margin-top:3.25rem}
+.result{display:flex;flex-wrap:wrap;gap:.1em .45em;align-items:baseline}.result b{font-weight:800;color:var(--green);font-variant-numeric:tabular-nums}
+.at,.moments button{font:600 .95rem "Instrument Sans";font-variant-numeric:tabular-nums}
+button.at{border:1.5px solid var(--green);background:none;color:var(--green);border-radius:6px;padding:.3rem .65rem;min-height:40px;cursor:pointer;white-space:nowrap}button.at:hover{background:var(--green);color:#fff}
+button.at::before{content:"";display:inline-block;border:5px solid transparent;border-left:8px solid;border-right:0;margin-right:.4rem}
+.goal-list{list-style:none;padding:0;margin:1rem 0 0}.goal-list li{display:grid;grid-template-columns:15rem 1fr 11rem;gap:1rem 2rem;align-items:center;padding:1.25rem 0;border-top:1px solid var(--line)}
+.goal-list li:not(:has(.shotframe)){grid-template-columns:1fr 11rem}.goal-list .kind::before{background:var(--up)}.goal-list .them .kind::before{background:var(--down)}
+.goal-list p{margin:.25rem 0}.running{font:750 2rem/1.1 var(--wide);font-stretch:112%;font-variant-numeric:tabular-nums}
+.shotframe{border:0;padding:0;background:#DDE5DF;border-radius:8px;overflow:hidden;cursor:pointer;aspect-ratio:16/9;position:relative;width:100%}.shotframe img{width:100%;height:100%;object-fit:cover}
+.shotframe::after{content:"";position:absolute;left:.6rem;bottom:.6rem;width:2.2rem;height:2.2rem;border-radius:50%;background:var(--ink) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath fill='%23fff' d='M3.400 2.400v5.200L7.600 5z'/%3E%3C/svg%3E") center/80%}
+:root{--up:#00673F;--down:#E8743B}
+.flow-fig{margin:1.25rem 0 0}.flow-scroll{overflow-x:auto}.flow{min-width:40rem;width:100%}.flow .us rect,.flow rect.us{fill:var(--up)}.flow rect.them{fill:var(--down)}.flow .hit{fill:transparent}.flow .bar:hover .hit{fill:rgb(18 33 27/.06)}
+.flow .mid{stroke:var(--ink2);stroke-width:1.5}.flow text{font:600 17px "Instrument Sans",sans-serif;text-anchor:middle;fill:var(--ink)}.flow text.half{fill:var(--ink2);font-size:15px}
+.flow .goalmark path{stroke:var(--ink);stroke-width:1.5;stroke-dasharray:3 4}.flow .goalmark circle{fill:#fff;stroke:var(--ink);stroke-width:4}
+.end{display:flex;align-items:center;gap:.5rem;margin:.25rem 0;font-size:.95rem;font-weight:600}.end i{width:.8rem;height:.8rem;border-radius:3px;background:var(--up)}.end.them i{background:var(--down)}
+.scroll{overflow-x:auto}.compare{border-collapse:collapse;width:100%;max-width:46rem;margin-top:.75rem;font-variant-numeric:tabular-nums}.compare caption{text-align:left;padding-bottom:.5rem}
+.compare th,.compare td{text-align:left;padding:.7rem 1rem .7rem 0;border-bottom:1px solid var(--line);font-weight:600;white-space:nowrap}.compare tbody th{font-weight:400}.compare thead th{color:var(--ink2);font-size:.95rem}.compare i{font-style:normal;font-weight:400;color:var(--ink2)}
+.chances{list-style:none;padding:0;margin:1rem 0 0}.chances li{display:flex;gap:1rem;align-items:flex-start;padding:.7rem 0;border-top:1px solid var(--line)}.chances p{margin:.15rem 0;color:var(--ink2)}.chances>li>b.at{min-width:3.6rem}
+.chances em{font-style:normal;font-weight:700;font-size:.9rem;padding:.1rem .5rem;border-radius:5px;background:#E5EAE6;margin-left:.35rem}.chances em.goal{background:var(--bib)}
+.shirt{font:800 1.3rem/2.6rem var(--wide);width:2.6rem;text-align:center;border-radius:8px;background:var(--green);color:#fff;flex:none}.them .shirt{background:#fff;color:var(--ink);box-shadow:inset 0 0 0 1.5px var(--ink)}
+@media(max-width:46rem){.goal-list li,.goal-list li:not(:has(.shotframe)){grid-template-columns:1fr}.goal-list .pitch-fig{display:none}.compare th,.compare td{padding-right:.75rem}}
+
+/* marking moments */
+.marker{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:2rem clamp(1.5rem,4vw,3rem);margin:2.5rem 0 3.5rem;align-items:start}.watch{position:sticky;top:5rem}.watch video{width:100%;border-radius:8px;background:#DDE5DF}
+.steps{margin-top:.75rem;gap:.5rem}.steps label{display:flex;gap:.5rem;align-items:center}.steps select{margin:0;width:auto}
+.mark-form label{margin-top:1rem}.mark-form .choice label{margin-top:0}.time-row{display:flex;gap:.75rem;align-items:flex-end}.time-row label{flex:1}.time-row .btn{min-height:48px}
+.spot-pick{margin-top:1rem}.spot-pick svg{cursor:crosshair;width:100%}.picked{fill:var(--bib);stroke:var(--ink);stroke-width:.6}
+.mark .chances form{margin-left:auto;display:flex;gap:.5rem;flex:none}.mark section{margin-top:2.5rem}.all-shots{margin:1.5rem 0;display:flex;flex-wrap:wrap;gap:.5rem 1.5rem;align-items:center}
+@media(max-width:52rem){.marker{grid-template-columns:1fr}.watch{position:static}.mark .likely li{flex-wrap:wrap}.mark .likely form{margin-left:0;width:100%}}

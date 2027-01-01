@@ -40,12 +40,23 @@ to use. Nothing is uploaded anywhere: your film and reports stay in this folder.
    the start of the second half and the final whistle. Press **Set to this picture** at
    each one. If your film stops when the game does, leave the final whistle empty.
 5. Say which goal your team attacks in the first half.
-6. Add the goals if you like. The app can't spot goals by itself.
+6. Add the goals and the final score if you know them.
 7. Click **Save and analyze**. You can close the page and come back, but leave the
    black window open and the computer awake.
 
 When it's done, look at the picture with the colored boxes. If the two teams are the
 wrong way round, click **The teams are swapped**. Then click **Open the report**.
+
+### Check the goals, mark the shots
+
+The app finds most goals by itself: after a goal both teams line up for a kickoff, and it
+watches for that. Open your film and click **Check them on film**, then press **Yes, a
+goal** or **Not a goal** for each one.
+
+It can't see shots, corners or fouls. To get them in the report, click **Mark moments**,
+play the film, and add each one: who, what, and where on the pitch. If you mark every shot,
+tick the box at the bottom and the report counts them. **The game** page then tells the
+whole story: every goal, every chance, and which way the game went.
 
 One film gives you a report on **both** teams. To prepare for a team you haven't
 played, add one film of them and one of your own team, then choose both under

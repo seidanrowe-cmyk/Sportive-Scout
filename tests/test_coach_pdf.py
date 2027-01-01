@@ -1,4 +1,6 @@
 """The coach packet PDF builds from the demo games and from empty profiles."""
+import re
+
 from src import coach_pdf, config, sample_data
 from src.aggregate import team_profile
 
@@ -15,7 +17,8 @@ def test_packet_is_a_short_pdf():
     us, them = _profiles()
     data = coach_pdf.build_pdf(us, them)
     assert data.startswith(b"%PDF")
-    assert b"/Count 4" in data or b"/Count 5" in data   # summary, game plan (1-2), two teams
+    pages = int(re.search(rb"/Count (\d+)", data).group(1))
+    assert 6 <= pages <= 10      # summary, two games (1-3 each), game plan (1-2), two teams
 
 
 def test_long_text_moves_to_a_new_page(tmp_path):
