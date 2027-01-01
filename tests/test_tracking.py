@@ -193,8 +193,62 @@ def test_label_positions_always_gives_a_formation_teams_play():
     assert tracking.label_positions(spots, "right")["shape"] == "4-4-2"
 
 
+def test_label_positions_leaves_out_the_keeper_and_double_boxes():
+    twice = _four_three_three() + [(40.5, 31)]
+    assert tracking.label_positions(twice, "right")["shape"] == "4-3-3"
+    with_keeper = _four_three_three() + [(4, 50)]
+    assert tracking.label_positions(with_keeper, "right")["shape"] == "4-3-3"
+
+
 def test_label_positions_needs_enough_players():
     assert tracking.label_positions(_four_three_three()[:5], "right") is None
+
+
+def test_match_up_finds_the_cheapest_pairs():
+    cost = np.array([[4, 1, 3], [2, 0, 5], [3, 2, 2]], float)
+    assert list(tracking.match_up(cost)) == [1, 0, 2]
+    assert list(tracking.match_up(cost[:2])) == [1, 0]
+
+
+def _shape_entries(n, possession, rng, attacks="right"):
+    out = []
+    for _ in range(n):
+        spots = np.array(_four_three_three(attacks)) + rng.normal(0, 4, (10, 2))
+        labelled = tracking.label_positions([tuple(s) for s in spots], attacks)
+        out.append({"possession": possession, "_attacks": attacks,
+                    "analyzed_team_positions": labelled["positions"],
+                    "analyzed_team_shape": labelled["shape"]})
+    return out
+
+
+def test_steady_shapes_gives_one_formation_for_the_film():
+    rng = np.random.default_rng(3)
+    entries = _shape_entries(25, "analyzed_team", rng) + _shape_entries(3, "other_team", rng, "left")
+    tracking.steady_shapes(entries)
+    assert {e["analyzed_team_shape"] for e in entries[:25]} == {"4-3-3"}
+    assert entries[-1]["analyzed_team_shape"] is None          # 3 moments without the ball: too few
+    names = {p["pos"] for e in entries for p in e["analyzed_team_positions"]}
+    assert names == {"LB", "LCB", "RCB", "RB", "LCM", "CM", "RCM", "LW", "ST", "RW"}
+
+
+@pytest.mark.parametrize("name", tracking.FORMATIONS)
+def test_name_shape_knows_its_formations_at_any_size(name):
+    rng = np.random.default_rng(1)
+    spots = [(30 + x * 0.6 + rng.normal(0, 1), 20 + y * 0.6 + rng.normal(0, 1))
+             for x, y, _ in tracking.FORMATIONS[name]]
+    labels, shape = tracking.name_shape(spots)
+    assert shape == name and labels == [job for *_, job in tracking.FORMATIONS[name]]
+
+
+def test_name_shape_admits_when_it_looks_like_nothing():
+    ring = [(50 + 20 * np.cos(a), 50 + 20 * np.sin(a)) for a in np.linspace(0, 2 * np.pi, 10, False)]
+    assert tracking.name_shape(ring)[1] is None
+
+
+def test_steady_shapes_says_nothing_from_a_few_moments():
+    entries = _shape_entries(5, "analyzed_team", np.random.default_rng(3))
+    tracking.steady_shapes(entries)
+    assert all(not e["analyzed_team_positions"] and e["analyzed_team_shape"] is None for e in entries)
 
 
 def test_block_of():

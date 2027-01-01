@@ -10,6 +10,7 @@ from src.aggregate import events_of, share as share_of
 from src.visualize import POSITION_GROUPS, position_group
 
 STRONG, POSSIBLE, ONCE = "strong pattern", "possible pattern", "seen once"
+ONE_ONLY = "It happened once, so watch it before building a plan on it."
 OPPOSITE = {"left": "right", "right": "left", "center": "center"}
 
 
@@ -36,26 +37,30 @@ def share_evidence(count):
     return STRONG if count >= STRONG_MOMENTS else POSSIBLE
 
 
+def possession_lead(p):
+    """How sure it is that one team had the ball more: how far the share is from 50-50,
+    in units of its own luck (the standard error). 2 = hardly luck, 1 = a hint."""
+    ours, theirs = p["possession"]["analyzed_team"], p["possession"]["other_team"]
+    n = ours + theirs
+    return abs(ours / n - 0.5) / (0.5 / n ** 0.5) if n >= MIN_MOMENTS else 0
+
+
 def few_shots_known(p):
     """Only say "few shots" when every shot would have been seen."""
     return p.get("shots_counted", True) and p["minutes_covered"] >= 20
 
 
 def finding(kind, title, detail, count, items=(), tags=(), action="",
-            share=False):
+            share=False, evidence=None):
     """One strength or weakness. `action` = how to counter it / how to exploit it.
     `share`: `count` is moments of a share of the game, not separate events."""
     stamps = [f"{e['timestamp']}" for e in items if e.get("timestamp")]
     return {"kind": kind, "title": title, "detail": detail, "count": count,
-            "evidence": share_evidence(count) if share else evidence_label(count), "timestamps": stamps[:12],
+            "evidence": evidence or (share_evidence(count) if share else evidence_label(count)),
+            "timestamps": stamps[:12],
             "moments": [{"time": e["timestamp"], "game": e.get("game_id")}
                         for e in items if e.get("timestamp")][:12],
             "tags": list(tags), "action": action}
-
-
-def _ball_known(p):
-    """Was the ball with one of the teams in enough moments to compare them?"""
-    return p["possession"]["analyzed_team"] + p["possession"]["other_team"] >= MIN_MOMENTS
 
 
 def per90(p, n):
@@ -67,11 +72,12 @@ def per90(p, n):
 def strengths(p):
     out = []
     poss = p["possession_pct"]
-    if poss is not None and poss >= 55 and _ball_known(p):
+    if poss is not None and poss >= 55 and possession_lead(p) >= 1:
         out.append(finding(
             "strength", f"Controls possession ({poss:.0f}%)",
             "They keep the ball for long spells.", p["possession"]["analyzed_team"],
             tags=["possession"], share=True,
+            evidence=STRONG if possession_lead(p) >= 2 else POSSIBLE,
             action="Stay compact and let them pass in harmless areas; win it in midfield "
                    "and break fast before they can reset."))
 
@@ -143,8 +149,11 @@ def strengths(p):
     set_pieces = _with_build_up(p["shots_for"], "set_piece")
     if len(set_pieces) >= 2 or any(s.get("outcome") == "goal" for s in set_pieces):
         out.append(finding(
-            "strength", f"Set-piece threat ({len(set_pieces)} shots from set pieces)",
-            "Corners and free kicks turn into chances.", len(set_pieces),
+            "strength",
+            f"Set-piece threat ({len(set_pieces)} shots from set pieces)" if len(set_pieces) > 1
+            else "Scored from a set piece",
+            "Corners and free kicks turn into chances." if len(set_pieces) > 1 else ONE_ONLY,
+            len(set_pieces),
             items=set_pieces, tags=["set_piece"],
             action="Mark their tallest players tightly at corners and free kicks, and "
                    "clear the second ball quickly."))
@@ -209,8 +218,11 @@ def weaknesses(p):
     if sp_against:
         goals = sum(s.get("outcome") == "goal" for s in sp_against)
         out.append(finding(
-            "weakness", f"Vulnerable at set pieces ({len(sp_against)} shots, {goals} goals conceded)",
-            "Corners and free kicks against them lead to chances.", len(sp_against),
+            "weakness",
+            f"Vulnerable at set pieces ({len(sp_against)} shots, {_plural(goals, 'goal')} conceded)"
+            if len(sp_against) > 1 else f"Gave up a {'goal' if goals else 'shot'} from a set piece",
+            "Corners and free kicks against them lead to chances." if len(sp_against) > 1 else ONE_ONLY,
+            len(sp_against),
             items=sp_against, tags=["set_piece"],
             action="Win corners and free kicks near their box, and practice our best "
                    "set-piece routines this week."))
@@ -242,11 +254,12 @@ def weaknesses(p):
                    "from the edge of the box."))
 
     poss = p["possession_pct"]
-    if poss is not None and poss <= 42 and _ball_known(p):
+    if poss is not None and poss <= 42 and possession_lead(p) >= 1:
         out.append(finding(
             "weakness", f"Struggle to keep the ball ({poss:.0f}% possession)",
             "They spend long spells without the ball.", p["possession"]["other_team"],
             tags=["press", "possession"], share=True,
+            evidence=STRONG if possession_lead(p) >= 2 else POSSIBLE,
             action="Press them early; they are not comfortable keeping the ball."))
 
     shots_90 = per90(p, len(p["shots_for"]))
@@ -316,7 +329,10 @@ def _set_piece_notes(us, them):
         sp_against = _with_build_up(p["shots_against"], "set_piece")
         corners = events_of(p["events_for"], "set_piece", subtype="corner")
         looked = p.get("shots_counted", True) or p.get("close_looks")
-        if not (looked or sp_for or sp_against or corners):
+        if not looked:                      # only the goals typed in are known: no "0 corners"
+            goals = [("scored", sp_for), ("gave up", sp_against)]
+            notes += [f"{p['team']} {did} {_plural(len(shots), 'goal')} from a set piece."
+                      for did, shots in goals if shots]
             continue
         notes.append(f"{label} ({p['team']}): {_plural(len(corners), 'corner')} seen, "
                      f"{_plural(len(sp_for), 'shot')} from set pieces, "

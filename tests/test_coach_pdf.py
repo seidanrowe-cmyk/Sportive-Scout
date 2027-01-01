@@ -11,11 +11,11 @@ def _profiles():
             team_profile(cfg, m["opponent"], config.SAMPLE_LOGS_DIR))
 
 
-def test_packet_is_a_four_page_pdf():
+def test_packet_is_a_short_pdf():
     us, them = _profiles()
     data = coach_pdf.build_pdf(us, them)
     assert data.startswith(b"%PDF")
-    assert b"/Count 4" in data          # summary, game plan, two team pages
+    assert b"/Count 4" in data or b"/Count 5" in data   # summary, game plan (1-2), two teams
 
 
 def test_long_text_moves_to_a_new_page(tmp_path):
@@ -37,3 +37,10 @@ def test_chart_theme_is_restored():
         assert viz.DARK_MODE is True
     finally:
         viz.use_theme(False)
+
+
+def test_wrapped_lines_fit_the_page_width():
+    lines = coach_pdf.wrap_lines("Move the ball quickly past their first line " * 6, 4, 11)
+    font = coach_pdf._font("normal", 11)
+    widths = [coach_pdf.text_to_path.get_text_width_height_descent(l, font, False)[0] / 72 for l in lines]
+    assert len(lines) > 2 and max(widths) <= 4

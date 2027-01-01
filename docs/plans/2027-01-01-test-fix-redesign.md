@@ -25,19 +25,34 @@ it became a task. A task is done when its test passes and it was seen working in
 | 14 | "Check on film at 12:30" can't be clicked | No player in the app | D |
 | 15 | Looks like a data tool: emoji menus, "games.yaml", "avg confidence 0.65" | Streamlit's look and programmer words | E |
 
+Found while watching the full U-High film as a coach would:
+
+| # | Problem | Cause | Fixed in |
+|---|---|---|---|
+| 16 | A big Google Drive film downloaded, then was refused | Google's "too big to scan" page lost the file's name | `drive_link.py` |
+| 17 | 20 minutes after the final whistle were analyzed as play | No way to say when the game ends | "Final whistle" in the form |
+| 18 | Players put in the wrong place on plain turf | The pitch math needed mowing stripes | `camera.py` lays a pitch over the painted lines |
+| 19 | White shirts in the shade called maroon; the bench counted as players | Raw shirt color; loose far touchline | `teams.py`, `tracking.py` |
+| 20 | The ball almost never found | It is a few pixels wide | `ball.py` (now about 1 in 4 moments) |
+| 21 | A formation drawn with 17 players | Every moment got its own position names | `tracking.steady_shapes` |
+| 22 | "Strong pattern" from 56% possession or from one goal | No check against luck | `insights.py` |
+| 23 | Players standing around a dead ball counted as a press | Nobody had to be close to the ball | `tracking._press_team` |
+| 24 | No picture slider when changing a saved film | The film's length wasn't asked for | `form.js` |
+| 25 | The printed packet looked like a different product | Old colors and fonts | `coach_pdf.py`, `visualize.py` |
+
 ## Tasks
 
-- [ ] **A. Film of any shape.** `detector.py` picks tiles from the picture's real size;
+- [x] **A. Film of any shape.** `detector.py` picks tiles from the picture's real size;
   `pitch.py` / `tracking.py` handle a fixed camera that sees the whole pitch; the first
   minute is checked before the long run.
-- [ ] **B. Honest findings.** `insights.py` only talks about shots when something that can
+- [x] **B. Honest findings.** `insights.py` only talks about shots when something that can
   see shots looked; minimum samples; `aggregate.py` reads one film from both sides.
-- [ ] **C. Games you can add, edit, delete and match up.** `games_store.py` + the add-game page.
-- [ ] **D. Analysis in the background.** `src/jobs.py`: progress, stop, resume, quick check
+- [x] **C. Games you can add, edit, delete and match up.** `games_store.py` + the add-game page.
+- [x] **D. Analysis in the background.** `src/jobs.py`: progress, stop, resume, quick check
   kept. Film plays in the app at any time mentioned in the report.
-- [ ] **E. A real website.** Flask + plain HTML/CSS/JS in `src/web/`, replacing Streamlit.
+- [x] **E. A real website.** Flask + plain HTML/CSS/JS in `src/web/`, replacing Streamlit.
   Home page with scroll-craft, library, add-game flow, report, print.
-- [ ] **F. Real film.** U-High vs George Washington, start to finish, as a coach.
+- [x] **F. Real film.** U-High vs George Washington, start to finish, as a coach.
 
 ## Watch for
 

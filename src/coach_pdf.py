@@ -1,8 +1,9 @@
 """The coach packet: one PDF to print, email or drop in the team group chat.
 
 Pages (US Letter, always light so it prints cleanly):
-  1. Summary: the 3 takeaways and the drill (same picks as the Summary tab).
-  2. Game plan: exploit, counter, fix, set pieces, first 15 minutes.
+  1. Summary: the 3 takeaways and the drill (same picks as the Summary page).
+  2. Game plan: attack, defend, fix, set pieces, first 15 minutes. With a lot to say,
+     the bench checklist moves to a page of its own.
   3. Opponent scouting page: key numbers, two field drawings, strengths/weaknesses.
   4. Our team page: the same, for our own film.
 
@@ -13,15 +14,16 @@ new to install. Usage:
 """
 import argparse
 import io
-import textwrap
 from datetime import date
 
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.image as mpimg
 import matplotlib.pyplot as plt
+from matplotlib import font_manager
 from matplotlib.backends.backend_pdf import PdfPages
-from matplotlib.patches import FancyBboxPatch
+from matplotlib.patches import Circle, FancyBboxPatch
+from matplotlib.textpath import text_to_path
 
 from src import coach_summary, config, sample_data
 from src import visualize as viz
@@ -30,15 +32,41 @@ from src.insights import game_plan, strengths, weaknesses
 
 PAGE_W, PAGE_H = 8.5, 11          # inches
 MARGIN = 0.6
-INK, INK_2, RULE = "#0b0b0b", "#52514e", "#c9c8c2"
-ACCENT = viz.BLUE
-KIND_COLOR = {"use": viz.BLUE, "watch": viz.ORANGE, "fix": "#5b5a55"}
-WRAP = 112                        # characters per line of body text at 10 pt
-BOTTOM = PAGE_H - 0.75            # text below this moves to a new page
+TEXT_W = PAGE_W - 2 * MARGIN
+INK, INK_2, RULE = "#12211B", "#51605A", "#D5DDD7"        # the website's colors
+GREEN = "#1F5D43"
+KIND_COLOR = {"use": GREEN, "watch": viz.ORANGE, "fix": INK}
+BOTTOM = PAGE_H - 0.65            # text below this moves to a new page
+
+FOOTER = ("Made with Sportive Scout. \u201cSeen once\u201d means watch it before you act on it. "
+          "Times are film times.")
+
+# The website's fonts, as files matplotlib can read (src/fonts).
+FONTS = {name: font_manager.FontProperties(fname=str(config.ROOT / "src" / "fonts" / file))
+         for name, file in (("wide", "wide-bold.ttf"), ("bold", "text-bold.ttf"),
+                            ("normal", "text-regular.ttf"))}
 
 
-FOOTER = ("Made with Sportive Scout from logged game film. 'Seen once' means check the film "
-          "before acting on it. Film times are video times.")
+def _font(weight, size):
+    font = FONTS[weight].copy()
+    font.set_size(size)
+    return font
+
+
+def wrap_lines(text, width, size, weight="normal"):
+    """Break text into lines at most `width` inches wide, measured with the real font."""
+    font, lines = _font(weight, size), []
+    for para in str(text).split("\n"):
+        line = ""
+        for word in para.split():
+            longer = f"{line} {word}".strip()
+            if line and text_to_path.get_text_width_height_descent(longer, font, False)[0] > width * 72:
+                lines.append(line)
+                line = word
+            else:
+                line = longer
+        lines.append(line)
+    return lines
 
 
 class Page:
@@ -63,18 +91,14 @@ class Page:
     def _xy(self, x, y):
         return x / PAGE_W, 1 - y / PAGE_H
 
-    def text(self, s, size=10, color=INK, weight="normal", x=MARGIN, gap=0.06, wrap=None, style="normal"):
-        """Write wrapped text and move the cursor below it."""
-        width = wrap or int(WRAP * 10 / size)
-        lines = []
-        for para in str(s).split("\n"):
-            lines += textwrap.wrap(para, width) or [""]
-        line_h = size * 1.45 / 72
-        for line in lines:
+    def text(self, s, size=10, color=INK, weight="normal", x=MARGIN, gap=0.06, width=None):
+        """Write wrapped text and move the cursor below it. weight: normal, bold or wide."""
+        line_h = size * (1.2 if weight == "wide" else 1.42) / 72
+        for line in wrap_lines(s, width or PAGE_W - MARGIN - x, size, weight):
             if self.y + line_h > BOTTOM:
                 self._continue()
-            self.fig.text(*self._xy(x, self.y + line_h * 0.8), line, fontsize=size,
-                          color=color, weight=weight, style=style, va="baseline")
+            self.fig.text(*self._xy(x, self.y + line_h * 0.8), line, color=color,
+                          fontproperties=_font(weight, size), va="baseline")
             self.y += line_h
         self.y += gap
 
@@ -83,18 +107,25 @@ class Page:
                                        [1 - self.y / PAGE_H] * 2, color=RULE, lw=0.8))
         self.y += gap
 
-    def box(self, top, bottom, color):
-        """A thin colored bar on the left of a block, like a card edge."""
-        x0, y0 = self._xy(MARGIN, bottom)
-        self.fig.add_artist(FancyBboxPatch((x0, y0), 0.045 / PAGE_W, (bottom - top) / PAGE_H,
-                                           boxstyle="square,pad=0", color=color,
+    def dot(self, color, x, y):
+        """The small colored dot in front of "Use this" and "Watch out"."""
+        ax = self.fig.add_axes([x / PAGE_W, 1 - (y + 0.11) / PAGE_H, 0.11 / PAGE_W, 0.11 / PAGE_H])
+        ax.add_patch(Circle((0.5, 0.5), 0.5, color=color))
+        ax.axis("off")
+
+    def checkbox(self, s):
+        """A square to tick with a pen, and what to check."""
+        x0, y0 = self._xy(MARGIN, self.y + 0.17)
+        self.fig.add_artist(FancyBboxPatch((x0, y0), 0.14 / PAGE_W, 0.14 / PAGE_H, fill=False,
+                                           boxstyle="square,pad=0", edgecolor=INK_2, lw=0.9,
                                            transform=self.fig.transFigure))
+        self.text(s, size=10.5, x=MARGIN + 0.28, gap=0.09)
 
     def image(self, fig, x, w):
         """Place a matplotlib figure (rendered to PNG) at the cursor, w inches wide.
         Returns its height so two images can sit side by side."""
         buf = io.BytesIO()
-        fig.savefig(buf, format="png", dpi=150, bbox_inches="tight", facecolor="white")
+        fig.savefig(buf, format="png", dpi=220, bbox_inches="tight", facecolor="white")
         plt.close(fig)
         buf.seek(0)
         img = mpimg.imread(buf)
@@ -105,18 +136,21 @@ class Page:
         return h
 
     def _header(self, title, subtitle):
-        self.fig.text(*self._xy(MARGIN, self.y + 0.12), "SPORTIVE SCOUT", fontsize=8,
-                      color=ACCENT, weight="bold")
-        self.fig.text(*self._xy(PAGE_W - MARGIN, self.y + 0.12), date.today().strftime("%b %d, %Y"),
-                      fontsize=8, color=INK_2, ha="right")
-        self.y += 0.25
-        self.text(title, size=20, weight="bold", gap=0.02)
+        base = self.y + 0.12
+        self.fig.text(*self._xy(MARGIN, base), "Sportive Scout", color=GREEN,
+                      fontproperties=_font("wide", 9))
+        self.fig.text(*self._xy(PAGE_W - MARGIN, base), f"{date.today():%B} {date.today().day}, "
+                      f"{date.today().year}", color=INK_2, ha="right",
+                      fontproperties=_font("normal", 9))
+        self.y += 0.38
+        self.text(title, size=24, weight="wide", gap=0.05)
         if subtitle:
-            self.text(subtitle, size=10, color=INK_2, gap=0.05)
-        self.rule()
+            self.text(subtitle, size=11, color=INK_2, gap=0.12)
+        self.rule(0.24)
 
     def _save(self):
-        self.fig.text(*self._xy(MARGIN, PAGE_H - 0.4), FOOTER, fontsize=7, color=INK_2)
+        self.fig.text(*self._xy(MARGIN, PAGE_H - 0.42), FOOTER, color=INK_2,
+                      fontproperties=_font("normal", 8))
         self.pdf.savefig(self.fig)
         plt.close(self.fig)
 
@@ -129,34 +163,32 @@ class Page:
 # ---------- page 1: summary ----------
 
 def summary_page(pdf, us, them):
-    pg = Page(pdf, f"{us['team']} vs {them['team']}",
-              "Coach summary: the three things that matter most from the film, and one drill.")
     summary = coach_summary.build(us, them)
-    if not summary["takeaways"]:
-        pg.text("Nothing clear enough to call yet. Analyze more film of both teams.", size=11)
-    for i, t in enumerate(summary["takeaways"], start=1):
-        top = pg.y
-        pg.text(t["label"].upper(), size=8, color=KIND_COLOR[t["kind"]], weight="bold",
-                x=MARGIN + 0.2, gap=0.0)
-        pg.text(f"{i}. {t['title']}", size=14, weight="bold", x=MARGIN + 0.2, gap=0.02, wrap=62)
-        pg.text(t["action"], size=10.5, x=MARGIN + 0.2, gap=0.02)
-        film = f". Check on film at {', '.join(t['timestamps'])}" if t["timestamps"] else ""
-        pg.text(coach_summary.times_seen(t) + film, size=8.5, color=INK_2, x=MARGIN + 0.2,
-                style="italic", gap=0.0)
-        pg.box(top, pg.y, KIND_COLOR[t["kind"]])
-        pg.y += 0.3
+    found = summary["takeaways"]
+    pg = Page(pdf, f"{us['team']} vs {them['team']}",
+              "Three things for this week, and a drill." if len(found) == 3
+              else "What stood out on film.")
+    if not found:
+        pg.text("Too little was seen clearly to say anything you could trust. "
+                "Watch more film of both teams.", size=11)
+    for t in found:
+        pg.dot(KIND_COLOR[t["kind"]], MARGIN, pg.y + 0.045)
+        pg.text(f"{t['label']}: {t['team']}", size=10, weight="bold", x=MARGIN + 0.2, gap=0.03)
+        pg.text(t["title"], size=17, weight="wide", gap=0.07)
+        pg.text(t["action"], size=11.5, gap=0.05)
+        film = f". On film: {', '.join(t['timestamps'])}" if t["timestamps"] else ""
+        pg.text(coach_summary.times_seen(t) + film, size=9.5, color=INK_2, gap=0.2)
+        pg.rule(0.24)
     d = summary["drill"]
     if d:
-        pg.rule()
-        top = pg.y
-        pg.text(f"DRILL THIS WEEK  ·  {d['minutes']} MIN", size=8, color=viz.AQUA,
-                weight="bold", x=MARGIN + 0.2, gap=0.0)
-        pg.text(d["name"], size=14, weight="bold", x=MARGIN + 0.2, gap=0.0)
-        pg.text(d["why"], size=8.5, color=INK_2, style="italic", x=MARGIN + 0.2, gap=0.08)
-        for label, key in (("Set up", "setup"), ("How it works", "how"),
-                           ("Coaching point", "point")):
-            pg.text(f"{label}: {d[key]}", size=10, x=MARGIN + 0.2, gap=0.04)
-        pg.box(top, pg.y, viz.AQUA)
+        pg.text(f"Drill, {d['minutes']} minutes", size=10, weight="bold", color=GREEN, gap=0.03)
+        pg.text(d["name"], size=17, weight="wide", gap=0.05)
+        pg.text(d["why"], size=9.5, color=INK_2, gap=0.12)
+        for label, key in (("Set up", "setup"), ("How it works", "how"), ("Say this", "point")):
+            top = pg.y
+            pg.text(label, size=10.5, weight="bold", gap=0)
+            pg.y = top
+            pg.text(d[key], size=10.5, x=MARGIN + 1.15, gap=0.08)
     pg.finish()
 
 
@@ -164,39 +196,40 @@ def summary_page(pdf, us, them):
 
 def plan_page(pdf, us, them):
     plan = game_plan(us, them)
-    pg = Page(pdf, "Game plan", f"How {us['team']} should play {them['team']}.")
+    pg = Page(pdf, f"How to play {them['team']}")
     for note in plan["context"]:
-        pg.text(note, size=9, color=INK_2, style="italic", gap=0.02)
+        pg.text(note[:1].upper() + note[1:], size=9.5, color=INK_2, gap=0.04)
+    pg.y += 0.14 if plan["context"] else 0
 
     def section(title, matches, match_label):
-        pg.y += 0.08
-        pg.text(title, size=12, weight="bold", gap=0.04)
+        pg.text(title, size=14, weight="wide", gap=0.08)
         if not matches:
-            pg.text("Nothing clear yet; analyze more film.", size=9.5, color=INK_2)
+            pg.text("Nothing clear enough to trust yet.", size=10.5, color=INK_2)
         for m in matches[:3]:
             item = m["item"]
-            pg.text(f"•  {item['title']} ({item['evidence']}): {item['action']}", size=9.5,
-                    x=MARGIN + 0.1, gap=0.02)
+            pg.text(item["action"], size=11, weight="bold", gap=0.02)
+            pg.text(f"{item['title']} ({item['evidence']}).", size=10, color=INK_2, gap=0.02)
             if m["matches"]:
-                pg.text(f"{match_label}: {'; '.join(m['matches'])}", size=8.5, color=INK_2,
-                        style="italic", x=MARGIN + 0.3, gap=0.02)
+                pg.text(f"{match_label}: {'; '.join(m['matches'])}", size=10, color=GREEN, gap=0)
+            pg.y += 0.12
+        pg.y += 0.14
 
-    section("Exploit their weaknesses", plan["exploit"], "Fits our strength")
-    section("Counter their strengths", plan["counter"], "Danger, hits our weakness")
+    section("When we attack", plan["exploit"], "This suits us")
+    section("When we defend", plan["counter"], "Careful, this hits a weak spot of ours")
     if plan["fix"]:
-        pg.y += 0.08
-        pg.text("Our weaknesses they could target", size=12, weight="bold", gap=0.04)
+        pg.text("Fix before the game", size=14, weight="wide", gap=0.08)
         for w in plan["fix"][:3]:
-            pg.text(f"•  {w['title']}: fix this in training this week.", size=9.5,
-                    x=MARGIN + 0.1, gap=0.02)
-    pg.y += 0.08
-    pg.text("Set pieces", size=12, weight="bold", gap=0.04)
+            pg.text(w["title"], size=11, gap=0.05)
+        pg.y += 0.2
+    pg.text("Set pieces", size=14, weight="wide", gap=0.08)
     for n in plan["set_pieces"]:
-        pg.text(f"•  {n}", size=9.5, x=MARGIN + 0.1, gap=0.02)
-    pg.y += 0.08
-    pg.text("First 10-15 minutes checklist", size=12, weight="bold", gap=0.04)
+        pg.text(n, size=10.5, gap=0.04)
+    pg.y += 0.2
+    pg.text("First 15 minutes", size=14, weight="wide", gap=0.04)
+    pg.text("Tick these off from the bench. If one is wrong, change the plan.", size=10,
+            color=INK_2, gap=0.1)
     for c in plan["first_15"]:
-        pg.text(f"☐  {c}", size=9.5, x=MARGIN + 0.1, gap=0.02)
+        pg.checkbox(c)
     pg.finish()
 
 
@@ -207,67 +240,69 @@ def _shots_known(p):
 
 
 def _stat_row(pg, p):
+    """The big numbers. Only what was really seen: no "0 shots" when nobody counted."""
     poss = p["possession_pct"]
-    stats = [("Possession", f"{poss:.0f}%" if poss is not None else "–"),
-             # The free analysis doesn't see shots, so a 0 would be untrue.
-             ("Shots", str(len(p["shots_for"])) if _shots_known(p) else "–"), ("Goals", str(len(p["goals_for"]))),
-             ("Conceded", str(len(p["goals_against"]))),
-             ("Minutes watched", f"{p['minutes_covered']:.0f}")]
-    col = (PAGE_W - 2 * MARGIN) / len(stats)
+    presses = sum(e["type"] == "press" for e in p["events_for"])
+    stats = [("with the ball", f"{poss:.0f}%" if poss is not None else None),
+             ("shots", str(len(p["shots_for"])) if _shots_known(p) else None),
+             ("times they pressed high", str(presses) if presses else None),
+             ("goals, for and against", f"{len(p['goals_for'])}\u2013{len(p['goals_against'])}"),
+             ("minutes watched", f"{p['minutes_covered']:.0f}")]
+    stats = [s for s in stats if s[1] is not None]
     for i, (label, value) in enumerate(stats):
-        x = MARGIN + i * col
-        pg.fig.text(*pg._xy(x, pg.y + 0.32), value, fontsize=20, weight="bold", color=INK)
-        pg.fig.text(*pg._xy(x, pg.y + 0.52), label.upper(), fontsize=7, color=INK_2)
-    pg.y += 0.72
+        x = MARGIN + i * TEXT_W / len(stats)
+        pg.fig.text(*pg._xy(x, pg.y + 0.26), value, color=INK, fontproperties=_font("wide", 21))
+        pg.fig.text(*pg._xy(x, pg.y + 0.46), label, color=INK_2, fontproperties=_font("normal", 9))
+    pg.y += 0.68
 
 
-def _height(text, size, width_chars, gap):
-    """How tall Page.text would make this block, in inches."""
-    return len(textwrap.wrap(text, width_chars) or [""]) * size * 1.45 / 72 + gap
-
-
-def _findings(pg, title, items, action_label, x, width_chars):
+def _findings(pg, title, items, action_label, x, width, theirs):
     """A column of findings. Columns sit side by side, so instead of running onto
     a new page, findings that don't fit are left out (the app has the full list)."""
-    start = pg.y
-    pg.text(title, size=11, weight="bold", x=x, gap=0.03)
+    pg.text(title, size=13, weight="wide", x=x, gap=0.05)
     if not items:
-        pg.text("Nothing clear enough to call yet.", size=9, color=INK_2, x=x, wrap=width_chars)
+        pg.text("Nothing stood out often enough to trust.", size=9.5, color=INK_2, x=x, width=width)
     for f in items[:3]:
-        need = (_height(f"•  {f['title']} ({f['evidence']})", 9, width_chars, 0)
-                + _height(f"{action_label}: {f['action']}", 8.5, width_chars, 0.06))
-        if pg.y + need > BOTTOM:
+        action = f"{action_label} {f['action']}" if theirs else f"{action_label} \u201c{f['action']}\u201d"
+        lines = (len(wrap_lines(f["title"], width, 10.5, "bold")) * 10.5
+                 + (len(wrap_lines(action, width, 9.5)) + 1) * 9.5) * 1.42 / 72
+        if pg.y + lines > BOTTOM:
             break
-        pg.text(f"•  {f['title']} ({f['evidence']})", size=9, weight="bold", x=x,
-                wrap=width_chars, gap=0.0)
-        pg.text(f"{action_label}: {f['action']}", size=8.5, color=INK_2, x=x + 0.15,
-                wrap=width_chars, gap=0.06)
-    return pg.y - start
+        pg.text(f["title"], size=10.5, weight="bold", x=x, width=width, gap=0)
+        pg.text(f["evidence"].capitalize(), size=9.5, color=GREEN, x=x, width=width, gap=0)
+        pg.text(action, size=9.5, color=INK_2, x=x, width=width, gap=0.1)
+
+
+def _drawings(p):
+    """The four pitch drawings of a team page, leaving out what the film didn't show."""
+    out = [viz.formation_map(p["formation_in"], None, "Shape with the ball",
+                             observed=p.get("positions_in")),
+           viz.formation_map(p["formation_out"], p["block_out_main"], "Shape without the ball",
+                             observed=p.get("positions_out")),
+           viz.heat_map(p["heat_in"], "Where the ball is when they have it")]
+    if _shots_known(p):
+        out.append(viz.shot_map(p["shots_for"], "Shots taken"))
+    else:
+        out.append(viz.heat_map(p["heat_out"], "Where the ball is when the others have it"))
+    return out
 
 
 def team_page(pdf, p, role):
-    pg = Page(pdf, f"{p['team']} ({role})",
-              f"Scouting page from {p['minutes_covered']:.0f} minutes of film.")
+    pg = Page(pdf, p["team"], f"{role}, from {p['minutes_covered']:.0f} minutes of film.")
     _stat_row(pg, p)
     viz.use_theme(False)
-    half = (PAGE_W - 2 * MARGIN - 0.2) / 2
-    img_w = 3.0                       # a bit under half, so the findings fit below
-    lx, rx = MARGIN + (half - img_w) / 2, MARGIN + half + 0.2 + (half - img_w) / 2
-    form = viz.formation_map(p["formation_out"], p["block_out_main"], "Shape without the ball",
-                             observed=p.get("positions_out"))
-    heat = viz.heat_map(p["heat_in"], "Where the ball is when they have it")
-    h = max(pg.image(form, lx, img_w), pg.image(heat, rx, img_w))
-    pg.y += h + 0.1
-    turn = viz.count_map(p["turnovers"], "Where they lose the ball")
-    shots = (viz.shot_map(p["shots_for"], "Shots taken") if _shots_known(p)
-             else viz.heat_map(p["heat_out"], "Where the ball is when the others have it"))
-    h = max(pg.image(turn, lx, img_w), pg.image(shots, rx, img_w))
-    pg.y += h + 0.15
-    top = pg.y
-    _findings(pg, "Strengths", strengths(p), "How to stop it", MARGIN, 64)
-    left_end = pg.y
-    pg.y = top
-    _findings(pg, "Weaknesses", weaknesses(p), "How to use it", MARGIN + half + 0.2, 64)
+    gap, half = 0.3, (TEXT_W - 0.3) / 2
+    figures = _drawings(p)
+    for left, right in zip(figures[::2], figures[1::2]):
+        pg.y += max(pg.image(left, MARGIN, half * 0.93),      # a bit smaller: findings fit below
+                    pg.image(right, MARGIN + half + gap, half * 0.93)) + 0.08
+    pg.y += 0.08
+    top, theirs = pg.y, role == "The opponent"
+    _findings(pg, "Strengths", strengths(p), "To stop it:" if theirs else "Opponents will try this:",
+              MARGIN, half, theirs)
+    left_end, pg.y = pg.y, top
+    _findings(pg, "Weaknesses", weaknesses(p), "To use it:" if theirs else "Opponents will try this:",
+              MARGIN + half + gap, half, theirs)
     pg.y = max(pg.y, left_end)
     pg.finish()
 
@@ -280,11 +315,11 @@ def build_pdf(us, them):
     viz.use_theme(False)
     buf = io.BytesIO()
     try:
-        with PdfPages(buf) as pdf:
+        with matplotlib.rc_context({"pdf.fonttype": 42}), PdfPages(buf) as pdf:
             summary_page(pdf, us, them)
             plan_page(pdf, us, them)
-            team_page(pdf, them, "opponent")
-            team_page(pdf, us, "your team")
+            team_page(pdf, them, "The opponent")
+            team_page(pdf, us, "Our team")
             info = pdf.infodict()
             info["Title"] = f"{us['team']} vs {them['team']}: coach packet"
             info["Author"] = "Sportive Scout"

@@ -311,6 +311,7 @@ def build_log(game, observations):
         cells[ts] = {"timestamp": ts, "video_seconds": s, "half": half,
                      "game_minute": round(config.game_minute(game, s), 1), "weight": 1,
                      "covers_seconds": None}
+    tracking.steady_shapes(raw)
     tracking.add_events(raw)
     _add_covers(raw, cells, observations)
 

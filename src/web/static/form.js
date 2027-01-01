@@ -181,5 +181,11 @@
     if (e.target.name.startsWith('goal_')) document.getElementById('p-goals')?.remove();
   });
 
-  if (file.value) setupScrub(); else find();
+  // Changing a saved film: ask how long it is, so the slider works there too.
+  if (!file.value) find();
+  else if (length) setupScrub();
+  else getJson('/api/check?path=' + encodeURIComponent(file.value)).then(film => {
+    if (film.problem) return filmProblem(film.problem);
+    length = film.length; setupScrub();
+  });
 })();

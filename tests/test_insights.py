@@ -114,7 +114,7 @@ def test_press_strength_needs_high_block():
 
 def test_one_set_piece_goal_is_a_strength():
     p = profile(shots_for=[shot("analyzed_team", "goal", "set_piece")] + [shot("analyzed_team")] * 8)
-    assert has(insights.strengths(p), "Set-piece threat")
+    assert has(insights.strengths(p), "Scored from a set piece")
 
 
 # ---------- weaknesses ----------
@@ -152,7 +152,7 @@ def test_low_possession_weakness():
 def test_set_piece_and_counter_shots_against():
     against = [shot("other_team", "goal", "set_piece"), shot("other_team", build_up="counter")]
     w = insights.weaknesses(profile(shots_against=against + [shot("other_team")] * 7))
-    assert has(w, "Vulnerable at set pieces (1 shots, 1 goals conceded)")
+    assert has(w, "Gave up a goal from a set piece")
     assert has(w, "Caught on the counter (1 shot conceded)")
 
 
@@ -192,3 +192,20 @@ def test_context_notes_warn_about_small_samples_and_opponents():
     assert any("opponent was weaker" in n for n in notes)
     assert any("playoff" in n for n in notes)
     assert any("Only 30 minutes" in n for n in notes)
+
+
+def test_possession_edge_needs_more_than_luck():
+    title = "Controls possession"
+    assert not has(insights.strengths(profile(possession=Counter(analyzed_team=9, other_team=7))), title)
+    hint = [f for f in insights.strengths(profile(possession=Counter(analyzed_team=73, other_team=58)))
+            if f["title"].startswith(title)]
+    assert hint and hint[0]["evidence"] == insights.POSSIBLE
+    sure = [f for f in insights.strengths(profile(possession=Counter(analyzed_team=300, other_team=200)))
+            if f["title"].startswith(title)]
+    assert sure[0]["evidence"] == insights.STRONG
+
+
+def test_free_analysis_never_says_zero_corners():
+    us = profile(shots_for=[shot("analyzed_team", "goal", "set_piece")], shots_counted=False)
+    notes = insights._set_piece_notes(us, profile(shots_counted=False))
+    assert notes == [f"{us['team']} scored 1 goal from a set piece."]

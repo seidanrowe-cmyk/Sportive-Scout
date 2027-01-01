@@ -30,6 +30,7 @@ MIN_PLAYERS_WIDE = 6         # fewer players on the grass than this = not a wide
 BALL_REACH_M = 4.0           # player this close to the ball has it
 PRESS_RADIUS_M = 10.0        # defenders this close to the ball count as pressing
 PRESS_MIN_PLAYERS = 3
+PRESS_CLOSEST_M = 4.0         # and one of them this close to the ball, or nobody is pressing it
 FORMATION_MIN_PLAYERS = 8    # outfield players of the team needed to read its shape
 
 
@@ -341,31 +342,63 @@ def to_team_view(xy, attacks):
     return (x, y) if attacks == "right" else (100 - x, 100 - y)
 
 
-def label_positions(spots, attacks):
-    """Give each outfield player a position label from where they stand.
+SAME_SPOT = (1.5, 2.5)       # two boxes of one team this close (0-100) are one player seen twice
+OWN_BOX_X = 20               # the last of 11 standing this near their own goal is the keeper
 
-    Needs FORMATION_MIN_PLAYERS of the team in view (goalkeepers are not among
-    them). Players are split into a back, middle and front line where the gaps
-    front-to-back are biggest, among the splits that make a real formation
-    (LINE_SIZES), then named left to right. Returns {"positions": [{"pos",
-    "xy_screen"}], "shape": "4-3-3"} (shape only when all 10 are in view) or None.
+
+def outfield_ten(spots, attacks):
+    """A team's outfield players, cleaned up: a player boxed twice counts once, and
+    when 11 are left the one in front of their own goal is the keeper."""
+    kept = []
+    for s in spots:
+        if not any(abs(s[0] - k[0]) < SAME_SPOT[0] and abs(s[1] - k[1]) < SAME_SPOT[1] for k in kept):
+            kept.append(s)
+    if len(kept) < 10:                      # two players really standing close together
+        kept = list(spots) if len(spots) <= 10 else kept
+    if len(kept) == 11:
+        last = min(kept, key=lambda s: to_team_view(s, attacks)[0])
+        if to_team_view(last, attacks)[0] < OWN_BOX_X:
+            kept.remove(last)
+    return kept
+
+
+def line_labels(view):
+    """Position names for spots seen from the team's own view, in the same order.
+
+    Players are split into a back, middle and front line so that each line is as
+    straight as it can be, among the splits that make a real formation (LINE_SIZES), then named left to right. Returns (labels, "4-3-3").
     """
-    if not FORMATION_MIN_PLAYERS <= len(spots) <= 10:
-        return None
-    view = [to_team_view(s, attacks) for s in spots]
     order = sorted(range(len(view)), key=lambda i: view[i][0])
     xs = [view[i][0] for i in order]
     sizes = [(d, m, len(xs) - d - m) for d in LINE_SIZES["def"] for m in LINE_SIZES["mid"]
              if len(xs) - d - m in LINE_SIZES["att"]]
-    backs, mids, _ = max(sizes, key=lambda s: xs[s[0]] - xs[s[0] - 1]
-                         + xs[s[0] + s[1]] - xs[s[0] + s[1] - 1])
+
+    def untidy(size):                   # how far players stand from their own line's middle
+        lines = np.split(np.array(xs), np.cumsum(size)[:2])
+        return sum(((line - line.mean()) ** 2).sum() for line in lines)
+    backs, mids, _ = min(sizes, key=untidy)
     lines = [order[:backs], order[backs:backs + mids], order[backs + mids:]]
-    out = []
+    labels = [None] * len(view)
     for name, line in zip(("def", "mid", "att"), lines):
         for i, label in zip(sorted(line, key=lambda i: view[i][1]), LINE_LABELS[name][len(line)]):
-            out.append({"pos": label, "xy_screen": [round(v, 1) for v in spots[i]]})
-    shape = "-".join(str(len(l)) for l in lines) if len(spots) == 10 else None
-    return {"positions": out, "shape": shape}
+            labels[i] = label
+    return labels, "-".join(str(len(line)) for line in lines)
+
+
+def label_positions(spots, attacks):
+    """Give each outfield player a position label from where they stand in one moment.
+
+    Needs FORMATION_MIN_PLAYERS of the team in view. Returns {"positions":
+    [{"pos", "xy_screen"}], "shape": "4-3-3"} (shape only when all 10 are in
+    view) or None. steady_shapes() replaces these with the whole film's shape.
+    """
+    spots = outfield_ten(spots, attacks)
+    if not FORMATION_MIN_PLAYERS <= len(spots) <= 10:
+        return None
+    labels, shape = line_labels([to_team_view(s, attacks) for s in spots])
+    return {"positions": [{"pos": label, "xy_screen": [round(v, 1) for v in s]}
+                          for label, s in zip(labels, spots)],
+            "shape": shape if len(spots) == 10 else None}
 
 
 def block_of(spots, attacks):
@@ -376,6 +409,150 @@ def block_of(spots, attacks):
     xs = sorted(to_team_view(s, attacks)[0] for s in spots)
     back = float(np.mean(xs[:4]))
     return "low" if back < 25 else "mid" if back < 42 else "high"
+
+
+# ---------- the team's shape over the whole film ----------
+
+MIN_FULL = 12                # moments with all 10 in view needed to learn a team's shape
+MIN_STATE = 8                # moments with (or without) the ball needed to name that shape
+TO_METERS = np.array([1.05, 0.68])       # 0-100 spot -> meters on a 105 x 68 pitch
+
+
+def match_up(cost):
+    """Cheapest one-to-one match of rows to columns (rows <= columns): the column for
+    each row. The classic "Hungarian" method, kept short."""
+    n, m = cost.shape
+    u, v, row_of, way = np.zeros(n + 1), np.zeros(m + 1), np.zeros(m + 1, int), np.zeros(m + 1, int)
+    for i in range(1, n + 1):
+        row_of[0], j0 = i, 0
+        least, used = np.full(m + 1, np.inf), np.zeros(m + 1, bool)
+        while row_of[j0]:
+            used[j0] = True
+            reduced = np.append(np.inf, cost[row_of[j0] - 1] - u[row_of[j0]] - v[1:])
+            closer = ~used & (reduced < least)
+            least[closer], way[closer] = reduced[closer], j0
+            j1 = int(np.argmin(np.where(used, np.inf, least)))
+            step = least[j1]
+            u[row_of[used]] += step
+            v[used] -= step
+            least[~used] -= step
+            j0 = j1
+        while j0:
+            row_of[j0] = row_of[way[j0]]
+            j0 = way[j0]
+    out = np.zeros(n, int)
+    out[row_of[1:][row_of[1:] > 0] - 1] = np.nonzero(row_of[1:])[0]
+    return out
+
+
+def _centered(view):
+    """Spots in meters around the team's own middle: the shape, wherever it stands."""
+    meters = np.asarray(view) * TO_METERS
+    return meters - meters.mean(axis=0)
+
+
+def _roles_for(view, roles):
+    """Which of the 10 jobs each player is doing in one moment."""
+    return match_up(((_centered(view)[:, None] - roles[None]) ** 2).sum(2))
+
+
+def learn_roles(views, tries=5, rounds=8, sample=80):
+    """The 10 jobs in a team: where each stands within the team, on average.
+
+    Players swap places all the time, so every moment is matched to the 10 average
+    spots, the spots are averaged again, and so on until they settle. A few starting
+    points are tried on a sample of moments; the best one is finished on all of them."""
+    def settle(roles, views):
+        for _ in range(rounds):
+            sums, cost = np.zeros((10, 2)), 0.0
+            for view in views:
+                spots, jobs = _centered(view), _roles_for(view, roles)
+                sums[jobs] += spots
+                cost += ((spots - roles[jobs]) ** 2).sum()
+            roles = sums / len(views)
+        return cost, roles
+    some = views[::max(1, len(views) // sample)]
+    starts = np.linspace(0, len(some) - 1, tries).astype(int)
+    _, best = min((settle(_centered(some[i]), some) for i in starts), key=lambda r: r[0])
+    return settle(best, views)[1]
+
+
+# The formations teams play: (how far up, across from their left, job) for each player.
+_BACK_4 = [(0, 38, "LCB"), (0, 62, "RCB"), (5, 12, "LB"), (5, 88, "RB")]
+_BACK_3 = [(0, 25, "LCB"), (0, 50, "CB"), (0, 75, "RCB")]
+_BACK_5 = [(0, 28, "LCB"), (0, 50, "CB"), (0, 72, "RCB"), (8, 8, "LWB"), (8, 92, "RWB")]
+_TWO_UP = [(58, 40, "LS"), (58, 60, "RS")]
+_ONE_UP = [(60, 50, "ST")]
+FORMATIONS = {
+    "4-4-2": _BACK_4 + [(28, 40, "LCM"), (28, 60, "RCM"), (33, 10, "LM"), (33, 90, "RM")] + _TWO_UP,
+    "4-3-3": _BACK_4 + [(24, 50, "CM"), (30, 30, "LCM"), (30, 70, "RCM"),
+                        (52, 15, "LW"), (52, 85, "RW")] + _ONE_UP,
+    "4-2-3-1": _BACK_4 + [(22, 38, "LDM"), (22, 62, "RDM"), (42, 12, "LW"), (42, 88, "RW"),
+                          (42, 50, "AM")] + _ONE_UP,
+    "4-1-4-1": _BACK_4 + [(17, 50, "DM"), (33, 38, "LCM"), (33, 62, "RCM"), (36, 10, "LM"),
+                          (36, 90, "RM")] + _ONE_UP,
+    "3-5-2": _BACK_3 + [(28, 8, "LWB"), (28, 92, "RWB"), (24, 50, "CM"), (30, 32, "LCM"),
+                        (30, 68, "RCM")] + _TWO_UP,
+    "3-4-3": _BACK_3 + [(28, 10, "LM"), (28, 90, "RM"), (25, 38, "LCM"), (25, 62, "RCM"),
+                        (54, 18, "LW"), (54, 82, "RW")] + _ONE_UP,
+    "5-3-2": _BACK_5 + [(30, 50, "CM"), (33, 28, "LCM"), (33, 72, "RCM")] + _TWO_UP,
+    "5-4-1": _BACK_5 + [(30, 38, "LCM"), (30, 62, "RCM"), (35, 12, "LM"), (35, 88, "RM")] + _ONE_UP,
+}
+MAX_UNLIKE = 1.5             # further than this from every formation = "unclear" (GUESS)
+
+
+def _unit_shape(spots):
+    """The shape alone: centered, and the same length and width for every team."""
+    meters = _centered([s[:2] for s in spots])
+    return meters / (meters.std(axis=0) + 1e-6)
+
+
+def name_shape(spots):
+    """The known formation 10 average spots look most like. Returns (job for each spot,
+    "4-2-3-1" or None when no formation is close)."""
+    shape, best = _unit_shape(spots), None
+    for name, plan in FORMATIONS.items():
+        cost = ((shape[:, None] - _unit_shape(plan)[None]) ** 2).sum(2)
+        jobs = match_up(cost)
+        unlike = cost[np.arange(10), jobs].sum()
+        if best is None or unlike < best[0]:
+            best = (unlike, [plan[j][2] for j in jobs], name)
+    return best[1], best[2] if best[0] <= MAX_UNLIKE else None
+
+
+def steady_shapes(entries):
+    """One moment says little about a formation: someone is always out of place. Work out
+    each team's 10 jobs over the whole film, then name the shape with and without the
+    ball from where those jobs stand on average. Too few clear moments = no shape."""
+    for team in ("analyzed_team", "other_team"):
+        key, seen = f"{team}_positions", []
+        for e in entries:
+            side = e.get("_attacks", "right")
+            if team == "other_team":
+                side = "left" if side == "right" else "right"
+            view = [to_team_view(p["xy_screen"], side) for p in e.get(key) or []]
+            if view:
+                seen.append((e, view))
+        full = [view for _, view in seen if len(view) == 10]
+        if len(full) < MIN_FULL:
+            for e, _ in seen:
+                e[key], e[f"{team}_shape"] = [], None
+            continue
+        roles = learn_roles(full)
+        jobs = [_roles_for(view, roles) for _, view in seen]
+        overall = name_shape(roles / TO_METERS)[0]
+        for state in ("analyzed_team", "other_team", "contested"):
+            mine = [i for i, (e, _) in enumerate(seen) if e["possession"] == state]
+            where = [[seen[i][1][n] for i in mine for n in np.nonzero(jobs[i] == job)[0]]
+                     for job in range(10)]
+            labels, shape = overall, None
+            if len(mine) >= MIN_STATE and all(where):
+                labels, shape = name_shape([np.mean(spots, axis=0) for spots in where])
+            for i in mine:
+                e = seen[i][0]
+                e[f"{team}_shape"] = shape
+                for p, job in zip(e[key], jobs[i]):
+                    p["pos"] = labels[job]
 
 
 # ---------- 4. events across frames ----------
@@ -409,22 +586,25 @@ def add_events(entries, max_gap=12):
 def _press_team(e):
     """The team pressing in this frame, or None.
 
-    Pressing = 3+ players of the team WITHOUT the ball within 10 m of it, in
+    Pressing = 3+ players of the team WITHOUT the ball within 10 m of it, one of them
+    within 4 m (players standing around a throw-in or a dead ball don't count), in
     the half that team attacks (pressing high, not defending its own box).
     """
     if e["possession"] not in ("analyzed_team", "other_team") or not e.get("_ball_found"):
         return None
     defending = "other_team" if e["possession"] == "analyzed_team" else "analyzed_team"
     bx, by = e["ball_xy_screen"]
-    near = 0
+    near, closest = 0, np.inf
     for pl in e["_players"]:
         if pl["team"] != defending:
             continue
         dx = (pl["xy"][0] - bx) * pitch.PITCH_LENGTH_M / 100
         dy = (pl["xy"][1] - by) * pitch.PITCH_WIDTH_M / 100
         near += np.hypot(dx, dy) <= PRESS_RADIUS_M
+        closest = min(closest, np.hypot(dx, dy))
     attacks = e.get("_attacks", "right")
     if defending == "other_team":
         attacks = "left" if attacks == "right" else "right"
     ball_x_for_defenders = bx if attacks == "right" else 100 - bx
-    return defending if near >= PRESS_MIN_PLAYERS and ball_x_for_defenders > 50 else None
+    return defending if near >= PRESS_MIN_PLAYERS and closest <= PRESS_CLOSEST_M and \
+        ball_x_for_defenders > 50 else None

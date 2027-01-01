@@ -45,6 +45,10 @@ Coaches have no Claude Code or VS Code, so the app analyzes games itself
   (`tracking.clean_observations`). Someone alone in front of the goal is the keeper
   (`tracking._name_keeper`). Check picture: blue = analyzed
   team, red = other, yellow = referees, GK tag, white circle = ball.
+- Formations: `tracking.steady_shapes` finds each team's 10 jobs over the whole film and
+  compares their average spots with `FORMATIONS`; nothing close = no shape (never guess).
+  A press needs 3 players within 10 m of the ball and one within 4 m. Possession findings
+  must beat luck (`insights.possession_lead`).
 - **Optional:** with an Anthropic API key (Settings page, saved in git-ignored
   local_settings.yaml, or env/secrets `ANTHROPIC_API_KEY`), `src/claude_api.py`
   `ApiAnalyzer` sends Pass 2 key-moment grids to Claude (claude-opus-5-5) and the
@@ -88,7 +92,8 @@ Sportive-Scout/
     visualize.py        # field drawings: formation, heat maps, shot maps, charts
     insights.py         # strengths, weaknesses, counters, game plan matching
     report.py           # markdown reports + PNGs
-    coach_pdf.py        # the 4-page coach packet PDF (summary, plan, both teams), matplotlib only
+    fonts/              # the website's fonts as TTF, for the PDF (OFL)
+    coach_pdf.py        # the coach packet PDF (summary, plan, both teams), matplotlib only
     sample_data.py      # generates the fake demo logs
     jobs.py             # background analysis: one film at a time, progress, stop
     web/                # the website (Flask, no build step)

@@ -36,8 +36,9 @@ to use. Nothing is uploaded anywhere: your film and reports stay in this folder.
 2. Click **Add a film** and pick it from the list. If it isn't there, click
    **Browse for it**.
 3. Type the two team names and click the shirt each one wears in this film.
-4. Move the slider under the picture to find kickoff, the end of the first half and
-   the start of the second half. Press **Set to this picture** at each one.
+4. Move the slider under the picture to find kickoff, the end of the first half,
+   the start of the second half and the final whistle. Press **Set to this picture** at
+   each one. If your film stops when the game does, leave the final whistle empty.
 5. Say which goal your team attacks in the first half.
 6. Add the goals if you like. The app can't spot goals by itself.
 7. Click **Save and analyze**. You can close the page and come back, but leave the
@@ -51,7 +52,7 @@ played, add one film of them and one of your own team, then choose both under
 **Next game** on the Films page.
 
 In the report, click any time (like **23:10**) to watch that moment. **Print packet**
-saves a 4-page PDF for your staff.
+saves a short PDF for your staff.
 
 The first analysis downloads a small player-finding file (about 36 MB).
 

@@ -37,20 +37,26 @@ site. One film of two teams gives both of them a report.
   with onnxruntime. Downloaded once (35 MB) into `models/`.
 - **Which team:** each player's shirt color, grouped over the whole game and matched to
   the kit colors you picked.
-- **Where on the pitch:** the halfway line when it's on screen, otherwise how much the
-  pitch's stripes and lines lean (they lean more the further the camera turns toward a
-  goal), plus player height for distances.
+- **Where on the pitch:** the app learns where the camera stands, then lays a drawing of
+  a soccer pitch over the painted lines in every picture. Pictures it can't line up are
+  skipped. Films without readable lines use a rougher way (how much the pitch leans).
 - **Events:** turnovers (the ball changes team and stays there) and presses (3+ players
   near the ball in the other team's half).
 - **Can't see:** shots, crosses, set pieces, shirt numbers. Goals come from the goal
   times you type in; the rest from the optional Claude close look.
 
-How accurate (tested on two 30-second pro broadcast clips, not yet on a full game or
-high school film): teams told apart correctly for nearly every player when kits differ;
-pitch positions within roughly 5-15 m (fine for 6 x 4 heat-map zones, not exact
-distances); the ball is found in about a third to most of the wide shots, so possession
-and turnovers come from those frames only. Formation reads need 8+ players of one team
-on screen, so they fill in over a whole game.
+How accurate, checked on one full high school game (U-High vs George Washington, an
+automatic camera in 1080p) and two 30-second pro clips:
+- **Players on the pitch:** the painted lines could be followed in 743 of 761 moments.
+  In the moments checked by eye, the drawn pitch sat within about 2 m of the real lines.
+- **Teams:** about 95 in 100 boxes looked right. Mistakes are mostly shirts in deep shade.
+- **Formation:** each team's 10 average spots, compared with the formations teams play. If
+  none is close, the report says so instead of picking one.
+- **The ball:** found in about 1 in 4 moments on this film (more on close-up film), and
+  clearly with one team in about 1 in 6. Possession, presses and lost balls come from those
+  moments only. The "All the time" heat map fills the gaps with where the camera points,
+  usually within about 10 m of the ball.
+- Other cameras, fields and kits are less tested, so look at the check picture first.
 
 **Command line:** `python -m src.auto_analysis --game GAME_ID --mode fast` (add
 `--minutes 5` for a test).
@@ -64,7 +70,7 @@ that Claude Code can log by hand (see CLAUDE.md). The frame filter's dropped fra
 in `frames/GAME_ID/pass1/skipped_preview.jpg`.
 
 ## The coach packet (PDF)
-Four printable pages: the summary and drill, the game plan, and a page for each team.
+Four or five printable pages: the summary and drill, the game plan, and a page for each team.
 Click **Print packet** in the report, or run `python -m src.coach_pdf` (`--sample` for
 the made-up teams).
 
@@ -77,7 +83,7 @@ pick `main` and `/docs`, then **Save**. It appears at
 
 ## Two versions: Fast and Regular
 Both versions watch the **whole game**:
-- **Fast:** a frame every 8 seconds. Roughly 10-20 minutes for a full game.
+- **Fast:** a frame every 8 seconds. About 20 minutes for a full game.
 - **Regular:** a frame every 4 seconds. Catches more turnovers and presses; takes
   about twice as long.
 
@@ -108,6 +114,6 @@ price first (about 3-5 cents per moment with Claude Opus 5.5).
 | Insights | `src/insights.py` | Strengths, weaknesses, counters, and the game plan |
 | Visuals | `src/visualize.py` | Field drawings and charts |
 | Reports | `src/report.py` | Markdown reports + PNGs in `reports/` |
-| Coach packet | `src/coach_pdf.py` | One 4-page PDF to print or send: summary, game plan, a scouting page per team (`python -m src.coach_pdf`) |
+| Coach packet | `src/coach_pdf.py` | One PDF to print or send: summary, game plan, a scouting page per team (`python -m src.coach_pdf`) |
 | Website | `app.py`, `src/web/` | `app.py` starts it; `server.py` has the pages, `templates/` and `static/` the looks |
 | Background work | `src/jobs.py` | One film at a time in its own thread: progress, stop, carry on |

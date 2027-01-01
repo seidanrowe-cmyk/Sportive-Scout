@@ -89,12 +89,12 @@ def formation(shape, block, observed, label, who="us"):
     for x, y, name in spots:
         px, py = x * LENGTH / 100, y * WIDTH / 100
         marks.append(f'<g transform="translate({px:.1f} {py:.1f})"><circle class="player {who}" '
-                     f'r="3.4"/><text class="pos" y="1">{escape(name)}</text></g>')
+                     f'r="3.4"/><text class="pos{" long" if len(name) > 2 else ""}" y="1">{escape(name)}</text></g>')
     shape_words = shape or "No single shape stood out"
     note = ("Average spots from the film" if source == "observed"
             else "Textbook spots for this shape")
     return _pitch('<g class="over">' + "".join(marks) + "</g>", f"{label}: {shape_words}.",
-                  f"<b>{escape(shape or '')}</b> {note}" + (f", {block} block" if block else ""))
+                  (f"<b>{escape(shape)}</b> " if shape else "No textbook shape. ") + note + (f", {block} block" if block else ""))
 
 
 def shots(items, label, who="us"):

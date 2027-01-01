@@ -1,6 +1,6 @@
 {% extends "report_base.html" %}
 {% macro findings(items, empty, ask) %}
-{% for f in items %}<article class="finding"><h3>{{ f.title }}</h3>{{ strength(f.evidence) }}<p>{{ f.detail }}</p>{% if f.action %}<p class="do"><b>{{ ask }}</b> {{ f.action }}</p>{% endif %}{{ moments(f.moments) }}</article>
+{% for f in items %}<article class="finding"><h3>{{ f.title }}</h3>{{ strength(f.evidence) }}<p>{{ f.detail }}</p>{% if f.action %}<p class="do"><b>{{ ask }}</b> {% if who == 'them' %}{{ f.action }}{% else %}“{{ f.action }}”{% endif %}</p>{% endif %}{{ moments(f.moments) }}</article>
 {% else %}<p class="quiet">{{ empty }}</p>{% endfor %}
 {% endmacro %}
 {% block report %}
@@ -16,7 +16,7 @@
 <section><h2>Where the ball is</h2><p class="quiet dir">Attacking left to right →</p>
 <div class="two"><div><h3>When they have it</h3>{{ heat_in }}</div><div><h3>When the other team has it</h3>{{ heat_out }}</div>
 <div><h3>All the time</h3>{{ heat_all }}</div>
-<div><h3>Where they lose it</h3>{{ turnovers }}</div></div>
+{% if turnovers %}<div><h3>Where they lose it</h3>{{ turnovers }}</div>{% endif %}</div>
 {% if sides %}<div class="sides"><h3>Which side they attack</h3>{% for side, v in sides %}<div><span>{{ side|capitalize }}</span><i style="--v:{{ v }}%"></i><b>{{ '%.0f'|format(v) }}%</b></div>{% endfor %}</div>{% endif %}
 </section>
 
@@ -24,7 +24,7 @@
 {% if shots_counted %}<div class="two"><div><h3>Shots taken</h3>{{ shots_for or 'None seen.' }}</div><div><h3>Shots conceded</h3>{{ shots_against or 'None seen.' }}</div></div>
 <p class="quiet">Star: goal. Filled dot: on target. Ring: off target or blocked.</p>
 {% else %}<p>Shots aren't counted by the free analysis. Goals you type in show up here, and a Claude key adds the shots from the key moments.</p>{% endif %}
-{% if goals %}<ul class="goals">{% for g in goals %}<li><b>{{ g.timestamp or '' }}</b> {{ p.team if g.ours else 'The other team' }}{% if g.position %}, {{ g.position }}{% endif %}{% if g.build_up %}, {{ {'wide':'from wide','central':'through the middle','counter':'on the counter','set_piece':'from a set piece','long_ball':'from a long ball','press':'after winning it high'}.get(g.build_up, g.build_up) }}{% endif %}</li>{% endfor %}</ul>{% endif %}
+{% if goals %}<ul class="goals">{% for g in goals %}<li><b>{{ g.timestamp or '' }}</b> {{ p.team if g.ours else 'The other team' }}{% if g.position and g.position != 'unknown' %}, {{ g.position }}{% endif %}{% if g.build_up and g.build_up != 'unknown' %}, {{ {'wide':'from wide','central':'through the middle','counter':'on the counter','set_piece':'from a set piece','long_ball':'from a long ball','press':'after winning it high'}.get(g.build_up, g.build_up) }}{% endif %}</li>{% endfor %}</ul>{% endif %}
 </section>
 
 <div class="two lists">

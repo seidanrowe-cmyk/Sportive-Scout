@@ -15,18 +15,17 @@ from matplotlib.patches import Arc, Circle, Rectangle
 
 from src.aggregate import share
 
-# Colors. Blue is our team / the one accent, orange the opponent: a pair people
-# with red-green color blindness can still tell apart. Two palettes, so charts
-# match the app's light or dark theme; saved PNG reports always use light.
-LIGHT = {"SURFACE": "#fcfcfb", "LINE": "#c9c8c2", "TEXT": "#0b0b0b", "TEXT_2": "#52514e",
-         "GRAY": "#a3a29b", "ON_STRONG": "white",
-         "BLUES": ["#eef4fc", "#86b6ef", "#2a78d6", "#0d366b"],
+# The website's colors: pitch green for the team, orange for what to watch out for.
+# They differ in brightness too, so they still read in black and white print.
+LIGHT = {"SURFACE": "#ffffff", "LINE": "#9DB3A7", "TEXT": "#12211B", "TEXT_2": "#51605A",
+         "GRAY": "#9AA69F", "ON_STRONG": "white",
+         "GREENS": ["#F1F6F2", "#A9CDB6", "#3F8A66", "#174833"],
          "ORANGES": ["#fdf0ea", "#f2a07f", "#eb6834", "#8a3410"]}
 DARK = {"SURFACE": "#111820", "LINE": "#3b4552", "TEXT": "#eceef1", "TEXT_2": "#a7afba",
         "GRAY": "#5d6773", "ON_STRONG": "#0b0b0b",
-        "BLUES": ["#16212d", "#1f4f8c", "#3d8ae6", "#b5d5fa"],
+        "GREENS": ["#16212d", "#1f4f8c", "#3d8ae6", "#b5d5fa"],
         "ORANGES": ["#22191a", "#8a3a18", "#eb6834", "#f8c6ad"]}
-BLUE, ORANGE, AQUA = "#2a78d6", "#eb6834", "#1baf7a"
+GREEN, ORANGE, LIME = "#1F5D43", "#E4632F", "#7FA32B"
 
 
 def use_theme(dark=False):
@@ -35,7 +34,7 @@ def use_theme(dark=False):
     g = globals()
     for key in ("SURFACE", "LINE", "TEXT", "TEXT_2", "GRAY", "ON_STRONG"):
         g[key] = pal[key]
-    g["BLUES"] = LinearSegmentedColormap.from_list("blues", pal["BLUES"])
+    g["GREENS"] = LinearSegmentedColormap.from_list("greens", pal["GREENS"])
     g["ORANGES"] = LinearSegmentedColormap.from_list("oranges", pal["ORANGES"])
     g["DARK_MODE"] = dark
 
@@ -76,8 +75,8 @@ def _figure(title=None):
     fig.patch.set_facecolor(SURFACE)
     draw_pitch(ax)
     if title:
-        ax.set_title(title, color=TEXT, fontsize=12, loc="left", pad=10)
-    ax.annotate("attacking direction", xy=(LENGTH * 0.62, WIDTH + 2.2),
+        ax.set_title(title, color=TEXT, fontsize=14, loc="left", pad=10, fontweight="bold")
+    ax.annotate("They attack this way", xy=(LENGTH * 0.62, WIDTH + 2.2),
                 xytext=(LENGTH * 0.38, WIDTH + 2.2), color=TEXT_2, fontsize=8,
                 va="center", arrowprops={"arrowstyle": "->", "color": TEXT_2})
     return fig, ax
@@ -85,9 +84,9 @@ def _figure(title=None):
 
 # ---------- heat maps ----------
 
-def heat_map(grid, title, cmap=None, unit="% of frames"):
+def heat_map(grid, title, cmap=None, unit="Share of the time"):
     """6x4 zone heat map with the share of frames written in each zone."""
-    cmap = cmap or BLUES
+    cmap = cmap or GREENS
     fig, ax = _figure(title)
     total = grid.sum()
     if total == 0:
@@ -198,26 +197,26 @@ def formation_map(shape, block, title, observed=None):
         return fig
     for x, y, label in spots:
         px, py = to_pitch(x, y)
-        ax.add_patch(Circle((px, py), 2.6, facecolor=BLUE, edgecolor=SURFACE,
-                            linewidth=2, zorder=3))
-        ax.text(px, py + 5.2, label, ha="center", va="center", fontsize=9,
-                color=TEXT, fontweight="bold", zorder=4)
-    caption = (shape or "shape unclear") + (f", {block} block" if block else "")
+        ax.add_patch(Circle((px, py), 3.4, facecolor=GREEN, edgecolor=SURFACE,
+                            linewidth=1.5, zorder=3))
+        ax.text(px, py, label, ha="center", va="center", fontsize=8.5,
+                color="white", fontweight="bold", zorder=4)
+    caption = (shape or "No textbook shape") + (f", {block} block" if block else "")
     if source == "observed":
         frames = max(f for *_, f in observed)
-        caption += f" | average logged positions (up to {frames} frames per player)"
+        caption += f". Average spots from {frames} moments"
     else:
-        caption += " | template from the logged shape (no player positions logged)"
+        caption += ". Drawn from the shape, not from player spots"
     ax.text(0, -1.5, caption, color=TEXT_2, fontsize=9)
     return fig
 
 
 # ---------- shots ----------
 
-POSITION_GROUPS = {"FWD": ("Forward", BLUE), "MID": ("Midfielder", ORANGE),
-                   "DEF": ("Defender", AQUA)}
-FORWARDS = {"ST", "CF", "F", "LW", "RW", "SS"}
-DEFENDERS = {"CB", "LB", "RB", "LWB", "RWB", "D", "GK"}
+POSITION_GROUPS = {"FWD": ("Forward", GREEN), "MID": ("Midfielder", ORANGE),
+                   "DEF": ("Defender", LIME)}
+FORWARDS = {"ST", "CF", "F", "LW", "RW", "SS", "LS", "RS"}
+DEFENDERS = {"CB", "LCB", "RCB", "LB", "RB", "LWB", "RWB", "D", "GK"}
 
 
 def position_group(position):
@@ -272,7 +271,7 @@ def _shot_legend(ax, against):
 
 # ---------- simple bar charts ----------
 
-def bar_chart(counts, title, xlabel, color=BLUE, as_percent=False):
+def bar_chart(counts, title, xlabel, color=GREEN, as_percent=False):
     """Horizontal bars, biggest first, value written at the end of each bar."""
     items = [(k, v) for k, v in counts.items() if k]
     fig, ax = plt.subplots(figsize=(6, max(1.6, 0.5 * len(items) + 0.8)))
@@ -316,7 +315,7 @@ def possession_chart(profile):
     if pct is None:
         _empty(ax, "Nothing logged yet")
         return fig
-    ax.barh([0], [pct], color=BLUE, height=0.5, edgecolor=SURFACE, linewidth=2)
+    ax.barh([0], [pct], color=GREEN, height=0.5, edgecolor=SURFACE, linewidth=2)
     ax.barh([0], [100 - pct], left=[pct], color=GRAY, height=0.5, edgecolor=SURFACE, linewidth=2)
     ax.text(1, 0, f"{profile['team']}  {pct:.0f}%", va="center", color="white", fontsize=9)
     ax.text(99, 0, f"Opponents  {100 - pct:.0f}%", va="center", ha="right", color=TEXT, fontsize=9)

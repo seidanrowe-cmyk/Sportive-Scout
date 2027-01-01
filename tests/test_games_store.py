@@ -28,7 +28,12 @@ def test_kit_description():
 
 def test_add_game_replaces_examples_and_sets_matchup(tmp_path):
     games_file = tmp_path / "games.yaml"
-    games_file.write_text((config.ROOT / "games.yaml").read_text())   # shipped template
+    games_file.write_text("""
+matchup: {our_team: "Team A", opponent: "Team B"}
+games:
+  - {id: team_a_game, file: team_a_game.mp4, analyzed_team_name: "Team A"}
+  - {id: team_b_game, file: team_b_game.mp4, analyzed_team_name: "Team B"}
+""")                                                     # like the examples the app ships with
     games_store.add_game(games_store.build_entry(form()), games_file)
 
     cfg = config.load_config(games_file)

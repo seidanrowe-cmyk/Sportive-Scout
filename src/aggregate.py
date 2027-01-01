@@ -329,6 +329,9 @@ def team_profile(cfg, team_name, logs_dir=config.LOGS_DIR):
         profile[key] = sum((s[key] for s in per_game), Counter())
     for key in ("spots_in", "spots_out"):
         profile[key] = merge_spots(s[key] for s in per_game)
+        if len(average_positions(profile[key])) > 11:     # films with different formations:
+            profile[key] = max((s[key] for s in per_game),          # draw the one seen most
+                               key=lambda spots: sum(map(len, spots.values())))
     events = [e for s in per_game for e in s["events"] if e["type"] != "shot"]
     shots = [e for s in per_game for e in s["shots"]]
     profile["events_for"] = [e for e in events if e.get("team") == "analyzed_team"]
