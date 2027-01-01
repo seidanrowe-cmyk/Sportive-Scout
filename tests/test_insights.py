@@ -71,11 +71,11 @@ def test_possession_strength_from_55_percent():
 
 
 def test_attack_side_strength_needs_share_and_count():
-    strong = insights.strengths(profile(attack_side=Counter(right=5, left=3, center=2)))
+    strong = insights.strengths(profile(attack_side=Counter(right=10, left=6, center=4)))
     assert has(strong, "down their right")
     assert "attack_right" in strong[0]["tags"]
     # Same 50% share but only 2 frames: not enough to call it a pattern.
-    assert not has(insights.strengths(profile(attack_side=Counter(right=2, left=1, center=1))),
+    assert not has(insights.strengths(profile(attack_side=Counter(right=4, left=2, center=2))),
                    "down their right")
 
 
@@ -106,9 +106,9 @@ def test_counter_strength_from_shots_and_events():
 
 def test_press_strength_needs_high_block():
     presses = [event("press")] * 5
-    assert has(insights.strengths(profile(events_for=presses, block_out=Counter(high=4, mid=6))),
+    assert has(insights.strengths(profile(events_for=presses, block_out=Counter(high=8, mid=12))),
                "Presses high")
-    assert not has(insights.strengths(profile(events_for=presses, block_out=Counter(high=1, low=9))),
+    assert not has(insights.strengths(profile(events_for=presses, block_out=Counter(high=2, low=18))),
                    "Presses high")
 
 
@@ -134,14 +134,14 @@ def test_one_own_half_turnover_is_not_a_weakness():
 
 
 def test_defend_side_weakness_tags_the_attackers_side():
-    w = insights.weaknesses(profile(defend_side=Counter(left=6, center=2, right=2)))
+    w = insights.weaknesses(profile(defend_side=Counter(left=12, center=4, right=4)))
     found = next(f for f in w if "down their left" in f["title"])
     assert found["tags"] == ["attack_right"]
 
 
 def test_block_weaknesses():
-    assert has(insights.weaknesses(profile(block_out=Counter(high=4, mid=6))), "High defensive line")
-    assert has(insights.weaknesses(profile(block_out=Counter(low=5, mid=5))), "Sit deep")
+    assert has(insights.weaknesses(profile(block_out=Counter(high=8, mid=12))), "High defensive line")
+    assert has(insights.weaknesses(profile(block_out=Counter(low=10, mid=10))), "Sit deep")
 
 
 def test_low_possession_weakness():
@@ -159,8 +159,8 @@ def test_set_piece_and_counter_shots_against():
 # ---------- the game plan ----------
 
 def test_game_plan_matches_their_weakness_to_our_strength():
-    us = profile("Us", attack_side=Counter(right=6, left=2, center=2))
-    them = profile("Them", defend_side=Counter(left=6, center=2, right=2))
+    us = profile("Us", attack_side=Counter(right=12, left=4, center=4))
+    them = profile("Them", defend_side=Counter(left=12, center=4, right=4))
     plan = insights.game_plan(us, them)
     top = plan["exploit"][0]
     assert "down their left" in top["item"]["title"]
@@ -168,7 +168,7 @@ def test_game_plan_matches_their_weakness_to_our_strength():
 
 
 def test_game_plan_flags_our_weakness_against_their_strength():
-    us = profile("Us", block_out=Counter(high=5, mid=5))                 # space behind us
+    us = profile("Us", block_out=Counter(high=10, mid=10))                 # space behind us
     them = profile("Them", shots_for=[shot("analyzed_team", build_up="counter")] * 2
                    + [shot("analyzed_team")] * 7)                        # they counter
     plan = insights.game_plan(us, them)
@@ -178,7 +178,7 @@ def test_game_plan_flags_our_weakness_against_their_strength():
 
 
 def test_first_15_checks_use_their_formation():
-    them = profile("Them", shape_out=Counter({"4-5-1": 3}), block_out=Counter(low=3),
+    them = profile("Them", shape_out=Counter({"4-5-1": 3}), block_out=Counter(low=6),
                    shape_in=Counter({"4-2-3-1": 3}))
     checks = insights.game_plan(profile("Us"), them)["first_15"]
     assert checks[0] == "Are they defending in a 4-5-1 low block?"

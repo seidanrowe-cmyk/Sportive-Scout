@@ -6,7 +6,7 @@ written from the ATTACKING team's point of view (e.g. "attack_left" means
 "attacks get through down the attacker's left"). That lets an opponent
 weakness be matched to one of our strengths with the same tag.
 """
-from src.aggregate import events_of, share
+from src.aggregate import events_of, share as share_of
 from src.visualize import POSITION_GROUPS, position_group
 
 STRONG, POSSIBLE, ONCE = "strong pattern", "possible pattern", "seen once"
@@ -22,12 +22,38 @@ def evidence_label(count):
     return ONCE
 
 
-def finding(kind, title, detail, count, items=(), tags=(), action=""):
-    """One strength or weakness. `action` = how to counter it / how to exploit it."""
+# Rules about a share of the game ("sits deep 59% of the time") need this many
+# moments before they say anything, and this many to be called strong.
+MIN_MOMENTS, STRONG_MOMENTS = 12, 40
+
+
+def enough(counter):
+    """Were enough moments seen to talk about shares of this at all?"""
+    return sum(counter.values()) >= MIN_MOMENTS
+
+
+def share_evidence(count):
+    return STRONG if count >= STRONG_MOMENTS else POSSIBLE
+
+
+def few_shots_known(p):
+    """Only say "few shots" when every shot would have been seen."""
+    return p.get("shots_counted", True) and p["minutes_covered"] >= 20
+
+
+def finding(kind, title, detail, count, items=(), tags=(), action="",
+            share=False):
+    """One strength or weakness. `action` = how to counter it / how to exploit it.
+    `share`: `count` is moments of a share of the game, not separate events."""
     stamps = [f"{e['timestamp']}" for e in items if e.get("timestamp")]
     return {"kind": kind, "title": title, "detail": detail, "count": count,
-            "evidence": evidence_label(count), "timestamps": stamps[:12],
+            "evidence": share_evidence(count) if share else evidence_label(count), "timestamps": stamps[:12],
             "tags": list(tags), "action": action}
+
+
+def _ball_known(p):
+    """Was the ball with one of the teams in enough moments to compare them?"""
+    return p["possession"]["analyzed_team"] + p["possession"]["other_team"] >= MIN_MOMENTS
 
 
 def per90(p, n):
@@ -39,28 +65,28 @@ def per90(p, n):
 def strengths(p):
     out = []
     poss = p["possession_pct"]
-    if poss is not None and poss >= 55:
+    if poss is not None and poss >= 55 and _ball_known(p):
         out.append(finding(
             "strength", f"Controls possession ({poss:.0f}%)",
             "They keep the ball for long spells.", p["possession"]["analyzed_team"],
-            tags=["possession"],
+            tags=["possession"], share=True,
             action="Stay compact and let them pass in harmless areas; win it in midfield "
                    "and break fast before they can reset."))
 
     side, pct = _main_side(p["attack_side"])
-    if side and pct >= 45 and p["attack_side"][side] >= 5:
+    if side and pct >= 45 and enough(p["attack_side"]):
         if side == "center":
             out.append(finding(
                 "strength", f"Attacks mostly through the middle ({pct:.0f}% of final-third possession)",
                 "Final-third possession is concentrated centrally.", p["attack_side"][side],
-                tags=["attack_center"],
+                tags=["attack_center"], share=True,
                 action="Keep the midfield and center backs tight together and force them wide, "
                        "where crosses are easier to defend."))
         else:
             out.append(finding(
                 "strength", f"Attacks mostly down their {side} ({pct:.0f}% of final-third possession)",
                 f"Most of their final-third possession is on their {side} side.",
-                p["attack_side"][side], tags=[f"attack_{side}"],
+                p["attack_side"][side], tags=[f"attack_{side}"], share=True,
                 action=f"Shift our block toward that side: our {OPPOSITE[side]} back and "
                        f"{OPPOSITE[side]}-sided midfielder must defend it together, with a "
                        "central midfielder ready to cover."))
@@ -104,7 +130,7 @@ def strengths(p):
                    "foul tactically early in their counter if needed."))
 
     presses = events_of(p["events_for"], "press")
-    if len(presses) >= 5 and share(p["block_out"], "high") >= 35:
+    if len(presses) >= 5 and share_of(p["block_out"], "high") >= 35:
         out.append(finding(
             "strength", f"Presses high ({len(presses)} presses)",
             "They try to win the ball back near our goal.", len(presses),
@@ -131,10 +157,10 @@ def strengths(p):
                    "keep our back line from getting caught too high."))
 
     against_90 = per90(p, len(p["shots_against"]))
-    if p["minutes_covered"] >= 20 and against_90 <= 6:
+    if few_shots_known(p) and against_90 <= 6:
         out.append(finding(
             "strength", f"Hard to create chances against ({against_90:.0f} shots conceded per 90)",
-            "Opponents rarely get shots off.", max(1, len(p["shots_against"])),
+            "Opponents rarely get shots off.", int(p["minutes_covered"]), share=True,
             items=p["shots_against"], tags=["solid_defense"],
             action="Be patient; quick switches of play and shots from the edge of the box "
                    "may be the best chances."))
@@ -160,12 +186,12 @@ def weaknesses(p):
                    "A turnover there is close to their goal."))
 
     side, pct = _main_side(p["defend_side"])
-    if side and side != "center" and pct >= 45 and p["defend_side"][side] >= 5:
+    if side and side != "center" and pct >= 45 and enough(p["defend_side"]):
         attacker_side = OPPOSITE[side]
         out.append(finding(
             "weakness", f"Opponents get into their box down their {side} ({pct:.0f}%)",
             f"When defending deep, most of the danger comes down their {side} side.",
-            p["defend_side"][side], tags=[f"attack_{attacker_side}"],
+            p["defend_side"][side], tags=[f"attack_{attacker_side}"], share=True,
             action=f"Attack down our {attacker_side}: that is their {side} side, where "
                    "opponents already find space."))
 
@@ -195,37 +221,37 @@ def weaknesses(p):
             len(counter_against), items=counter_against, tags=["counter"],
             action="Stay compact, let them commit players forward, then break fast."))
 
-    high = share(p["block_out"], "high")
-    if high >= 40:
+    high = share_of(p["block_out"], "high")
+    if high >= 40 and enough(p["block_out"]):
         out.append(finding(
-            "weakness", f"High defensive line leaves space behind ({high:.0f}% of defending frames)",
+            "weakness", f"High defensive line leaves space behind ({high:.0f}% of the time they defend)",
             "They defend far up the field.", p["block_out"]["high"],
-            tags=["long_ball", "counter"],
+            tags=["long_ball", "counter"], share=True,
             action="Play balls in behind their defense for our fastest forwards; "
                    "beat the first press and the space is there."))
 
-    low = share(p["block_out"], "low")
-    if low >= 50:
+    low = share_of(p["block_out"], "low")
+    if low >= 50 and enough(p["block_out"]):
         out.append(finding(
-            "weakness", f"Sit deep without the ball ({low:.0f}% of defending frames)",
+            "weakness", f"Sit deep without the ball ({low:.0f}% of the time they defend)",
             "They give up space in front of their defense.", p["block_out"]["low"],
-            tags=["possession", "shooting"],
+            tags=["possession", "shooting"], share=True,
             action="Be patient with the ball, switch play to stretch them, and shoot "
                    "from the edge of the box."))
 
     poss = p["possession_pct"]
-    if poss is not None and poss <= 42:
+    if poss is not None and poss <= 42 and _ball_known(p):
         out.append(finding(
             "weakness", f"Struggle to keep the ball ({poss:.0f}% possession)",
             "They spend long spells without the ball.", p["possession"]["other_team"],
-            tags=["press", "possession"],
+            tags=["press", "possession"], share=True,
             action="Press them early; they are not comfortable keeping the ball."))
 
     shots_90 = per90(p, len(p["shots_for"]))
-    if p["minutes_covered"] >= 20 and shots_90 <= 6:
+    if few_shots_known(p) and shots_90 <= 6:
         out.append(finding(
             "weakness", f"Create few chances ({shots_90:.0f} shots per 90)",
-            "They struggle to get shots off.", max(1, len(p["shots_for"])),
+            "They struggle to get shots off.", int(p["minutes_covered"]), share=True,
             items=p["shots_for"], tags=["few_chances"],
             action="Stay organized and don't over-commit; they rely on mistakes to score."))
     return out
