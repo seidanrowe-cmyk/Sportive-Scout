@@ -36,6 +36,28 @@
     };
     setTimeout(look, 800);
   }
+  // A question Claude is working on: say what it's doing, then show the answer.
+  const asking = $('[data-asking]');
+  if (asking) {
+    const text = $('[data-text]', asking);
+    const look = async () => {
+      try {
+        const s = await (await fetch('/api/ask/' + asking.dataset.asking)).json();
+        if (!s.waiting) { location.hash = 'latest'; return location.reload(); }
+        if (text.textContent !== s.text) text.textContent = s.text;
+      } catch {
+        text.textContent = "Can't reach Sportive Scout. Is its window still open?";
+      }
+      setTimeout(look, 1200);
+    };
+    setTimeout(look, 600);
+  }
+  // Enter sends a question, Shift+Enter starts a new line.
+  $('.ask textarea')?.addEventListener('keydown', e => {
+    if (e.key !== 'Enter' || e.shiftKey || e.isComposing) return;
+    e.preventDefault();
+    if (e.target.value.trim()) e.target.form.requestSubmit($('.send', e.target.form));
+  });
   // The films list: refresh the labels of films being watched.
   const live = all('.status.running, .status.waiting, .status.stopping');
   if (live.length) setInterval(() => live.forEach(async el => {

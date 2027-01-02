@@ -195,3 +195,19 @@ button.at::before{content:"";display:inline-block;border:5px solid transparent;b
 .final{display:flex;flex-wrap:wrap;gap:.75rem 1.25rem;align-items:center;margin:1.5rem 0}.final label{display:flex;gap:.6rem;align-items:center;margin:0}.final input{width:3.6rem;margin:0;text-align:center}
 .stretches{list-style:none;margin:1rem 0 0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(17rem,1fr));gap:.5rem;max-height:26rem;overflow:auto}.stretches button{width:100%;min-height:100%;text-align:left;font:inherit;color:var(--ink);background:var(--paper);border:1.5px solid var(--line);border-radius:8px;padding:.6rem .8rem;cursor:pointer}.stretches button:hover,.stretches .on{border-color:var(--green)}.stretches em{display:block;font-style:normal;font-size:.9rem;font-weight:600;color:var(--green)}.stretches .seen{background:transparent;color:var(--ink2)}.stretches .seen b::after{content:" watched";font-weight:400}
 fieldset.claude{margin-bottom:1.25rem}fieldset.claude select{max-width:34rem}
+
+/* asking about the game */
+.chat{list-style:none;margin:2rem 0 0;padding:0}.chat>li{padding:2rem 0;border-top:1px solid var(--line);scroll-margin-top:5rem}
+.asked{font-size:clamp(1.2rem,2.2vw,1.45rem);overflow-wrap:anywhere}.said{margin-top:.75rem;overflow-wrap:anywhere}.said ul{margin:.6rem 0;padding-left:1.2rem;max-width:66ch}.said li{margin:.45rem 0}.by{margin-top:1rem}
+.ref{font:600 .95rem "Instrument Sans";font-variant-numeric:tabular-nums;white-space:nowrap}button.ref{border:1.5px solid var(--green);background:none;color:var(--green);border-radius:6px;padding:.1rem .45rem;min-height:30px;cursor:pointer;margin:.1rem 0}button.ref:hover{background:var(--green);color:#fff}
+button.ref::before{content:"";display:inline-block;border:4px solid transparent;border-left:7px solid;border-right:0;margin-right:.3rem}
+.drill-card{display:grid;grid-template-columns:1fr minmax(0,26rem);gap:1.5rem 2.5rem;background:var(--paper);border:1px solid var(--line);border-radius:14px;padding:clamp(1.25rem,3vw,2rem);margin-top:1.25rem;align-items:start}.drill-card:not(:has(.pitch-fig)){grid-template-columns:1fr}
+.drill-card h3{font-size:1.3rem}.drill-card dl{margin:1rem 0 0}.drill-card dl div+div{margin-top:.8rem}.drill-card dt{font-weight:700;color:var(--green)}.drill-card dd{margin:.1rem 0 0;max-width:66ch}.drill-card .pitch-fig{margin:0}
+.pitch .move{fill:none;stroke:var(--bib);stroke-width:.9}.pitch .move.dash{stroke-dasharray:2 1.4}.pitch .tip{fill:var(--bib)}.pitch .player.keeper{fill:var(--bib)}
+.keys{display:flex;flex-wrap:wrap;gap:.35rem;align-items:center}.keys i{width:.85rem;height:.85rem;border-radius:50%;border:1.5px solid var(--ink);background:#fff}.keys i.them{background:var(--them);margin-left:.75rem}.keys .line{width:1.6rem;border-top:3px solid var(--ink2);margin-left:.75rem}.keys .line.dash{border-top-style:dashed}
+.ask{margin:2rem 0 1rem}section>.ask{margin-top:1rem}.ask-row{display:grid;grid-template-columns:1fr auto;gap:.75rem;align-items:stretch;margin-top:.35rem;max-width:52rem}.ask textarea{margin:0;resize:vertical}.ask .send{min-width:6rem}
+.ideas{display:flex;flex-wrap:wrap;gap:.5rem;margin-top:1rem}.ideas button{font:inherit;font-size:.98rem;text-align:left;color:var(--ink);background:var(--paper);border:1.5px solid var(--line);border-radius:8px;padding:.5rem .85rem;min-height:44px;cursor:pointer}.ideas button:hover{border-color:var(--green)}
+.working{display:flex;gap:.75rem;align-items:center;color:var(--ink2)}.working i{width:.8rem;height:.8rem;border-radius:50%;background:var(--green);animation:working 1.2s ease-in-out infinite alternate}@keyframes working{to{opacity:.25}}
+@media(max-width:46rem){.drill-card,.ask-row{grid-template-columns:1fr}}
+@media(prefers-reduced-motion:reduce){.working i{animation:none}}
+@media print{.ask,.ideas,.chat~form{display:none}}

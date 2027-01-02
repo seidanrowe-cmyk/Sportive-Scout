@@ -75,6 +75,11 @@ Coaches have no Claude Code or VS Code, so the app analyzes games itself
   near a goal $11.18, whole game $17.20; these are caps). The price shows by the button and
   send_close_looks never goes over it, by its estimate or by real spending. Not yet tried
   with a real key; unchanged moments reuse saved answers (never paid twice).
+- **The Ask page** (user, Jan 2027: coaches type questions after analysis): `src/ask/`. Free rules
+  by default; with the key AND the tick, Claude (claude-opus-5-6) looks things up with tools over
+  `facts.Facts` and can draw drills. Text only. `agent.MAX_PRICE` is a hard stop per question.
+  Both kinds say what wasn't measured (presses, shirts) and may only point at real moments:
+  marks like [1@46:55] that aren't in the facts never become buttons. Not yet tried with a real key.
 - Never call the API without the key the coach typed, and never send film anywhere
   else.
 - `ManualClaudeCodeAnalyzer` (Claude Code logging grids by hand, below) still works
@@ -117,6 +122,7 @@ Sportive-Scout/
     coach_pdf.py        # the coach packet PDF (summary, plan, both teams), matplotlib only
     sample_data.py      # generates the fake demo logs
     jobs.py             # background analysis: one film at a time, progress, stop
+    ask/                # the Ask page: facts.py, builtin.py (free), agent.py (Claude), drills.py, chat.py
     web/                # the website (Flask, no build step)
       server.py         #   every page and route, localhost-only safety checks
       forms.py          #   the Add a film form: read, check, turn into a games.yaml entry

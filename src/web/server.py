@@ -8,6 +8,7 @@ Pages
     /films/new           add a film        /films/<id>   one film: analyze, check, fix
     /films/<id>/moments  watch and mark goals, shots and set pieces
     /report/...          summary, the game, both teams, game plan, PDF
+    /report/ask          ask anything about the two teams
     /sample/...          the same report with made-up teams
     /settings            the optional Claude key
 
@@ -18,6 +19,7 @@ import io
 import os
 import re
 import threading
+import zlib
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -28,19 +30,23 @@ from src import (auto_analysis, config, coach_pdf, drive_link, extract, file_pic
                  jobs as jobs_module, local_videos, moments, sample_data, video_check)
 from src.aggregate import has_report, same_team, team_profile
 from src.analyzer import load_log, log_path
+from src.ask import agent
+from src.ask.chat import Chats
+from src.ask.facts import Facts
 from src.visualize import slugify
-from src.web import film as film_module, forms, pitch_svg, report_view
+from src.web import ask_view, film as film_module, forms, pitch_svg, report_view
 
 UPLOAD_LIMIT = 1024 ** 3
 STATIC = Path(__file__).parent / "static"
 _pdf_lock = threading.Lock()                 # matplotlib draws one thing at a time
 
 
-def create_app(jobs=None):
+def create_app(jobs=None, chats=None):
     app = Flask(__name__)
     app.config["MAX_CONTENT_LENGTH"] = UPLOAD_LIMIT
     app.jobs = jobs or jobs_module.Jobs()
     app.downloads = jobs_module.Jobs(_download_work)
+    app.chats = chats or Chats(lambda: config.CHATS_DIR)
     app.checked = {}                          # (path, size, mtime) -> video_check result
     _safety(app)
     _pages(app)
@@ -347,7 +353,7 @@ def _pages(app):
             elif key:
                 games_store.save_local_setting("anthropic_api_key", key, config.LOCAL_SETTINGS_FILE)
             return redirect(url_for("settings"))
-        return render_template("settings.html", key=bool(api_key()),
+        return render_template("settings.html", key=bool(api_key()), ask_price=agent.MAX_PRICE,
                                costs=_claude_costs(),
                                reader_problem=video_check.missing_ffmpeg())
 
@@ -407,13 +413,28 @@ def check_film(app, path):
 
 # ---------- the report ----------
 
+def _chat_name(source, us, them):
+    """The file one matchup's chat is saved under. The check number keeps two names apart
+    that look the same once their accents and spaces are gone."""
+    if source == "sample":
+        return "sample"
+    both = f"{us['team']}|{them['team']}".lower()
+    return f"{slugify(us['team'])}_vs_{slugify(them['team'])}"[:80] + f"_{zlib.crc32(both.encode()):08x}"
+
+
+def _ask_form(source, them):
+    """What the question box needs, on the Ask page and the summary."""
+    return {"ideas": ask_view.ideas(them["team"]), "claude": bool(api_key()) and source == "report",
+            "ask_price": agent.MAX_PRICE, "has_key": bool(api_key())}
+
+
 def _report_pages(app):
     def render(source, page, template):
         us, them = profiles(source)
         if source == "report" and not (us["team"] and them["team"]):
             return redirect(url_for("films"))
         return render_template(template, source=source, page=page, us=us, them=them,
-                               **report_view.PAGES[page](us, them))
+                               **_ask_form(source, them), **report_view.PAGES[page](us, them))
 
     @app.get("/<any(report,sample):source>")
     def report(source):
@@ -430,6 +451,33 @@ def _report_pages(app):
     @app.get("/<any(report,sample):source>/plan")
     def plan(source):
         return render(source, "plan", "report_plan.html")
+
+    @app.route("/<any(report,sample):source>/ask", methods=["GET", "POST"])
+    def ask(source):
+        us, them = profiles(source)
+        if not (us["team"] and them["team"]):
+            return redirect(url_for("films"))
+        name = _chat_name(source, us, them)
+        if request.method == "POST":
+            question = request.form.get("pick") or request.form.get("question", "")
+            # Claude only with the coach's key and the tick, and never for the made-up teams
+            key = api_key() if request.form.get("claude") and source == "report" else None
+            app.chats.ask(name, question, Facts(us, them), key)
+            return redirect(url_for("ask", source=source) + "#latest")
+        films = {s["game_id"] for p in (us, them) for s in p["per_game"]}
+        return render_template("report_ask.html", source=source, page="ask", us=us, them=them,
+                               answers=[ask_view.answer(a, source, films) for a in app.chats.read(name)],
+                               waiting=app.chats.waiting(name), **_ask_form(source, them))
+
+    @app.post("/<any(report,sample):source>/ask/clear")
+    def clear_chat(source):
+        app.chats.clear(_chat_name(source, *profiles(source)))
+        return redirect(url_for("ask", source=source))
+
+    @app.get("/api/ask/<any(report,sample):source>")
+    def api_ask(source):
+        waiting = app.chats.waiting(_chat_name(source, *profiles(source)))
+        return jsonify(waiting=bool(waiting), text=waiting["text"] if waiting else "")
 
     @app.get("/<any(report,sample):source>/packet.pdf")
     def packet(source):

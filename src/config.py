@@ -9,11 +9,12 @@ import yaml
 
 ROOT = Path(__file__).resolve().parent.parent
 # Shown at the bottom of every page, so it's easy to tell which code is running.
-APP_VERSION = "Jan 1, 2027 (every chance)"
+APP_VERSION = "Jan 2, 2027 (ask the app)"
 FILM_DIR = ROOT / "film"
 FRAMES_DIR = ROOT / "frames"
 LOGS_DIR = ROOT / "logs"
 REPORTS_DIR = ROOT / "reports"
+CHATS_DIR = ROOT / "chats"            # questions asked about each matchup (git-ignored)
 GAMES_FILE = ROOT / "games.yaml"
 # Settings for this one computer (like the coach's film folder). Git-ignored,
 # because a folder path on one laptop means nothing on another.

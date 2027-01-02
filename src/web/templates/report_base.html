@@ -12,7 +12,7 @@
     {% if source == 'sample' %}<p class="sample-note">These teams and numbers are made up, to show you what a report looks like. <a href="{{ url_for('new_film') }}">Add your own film</a></p>{% endif %}
     <p class="score">{{ us.team }} <i>vs</i> {{ them.team }}</p>
     <nav class="tabs" aria-label="Report">
-      {% for key, label, url in [('summary', 'Summary', url_for('report', source=source)), ('game', 'The game', url_for('game_story', source=source)), ('them', them.team, url_for('team', source=source, side='them')), ('us', us.team, url_for('team', source=source, side='us')), ('plan', 'Game plan', url_for('plan', source=source))] %}
+      {% for key, label, url in [('summary', 'Summary', url_for('report', source=source)), ('game', 'The game', url_for('game_story', source=source)), ('them', them.team, url_for('team', source=source, side='them')), ('us', us.team, url_for('team', source=source, side='us')), ('plan', 'Game plan', url_for('plan', source=source)), ('ask', 'Ask', url_for('ask', source=source))] %}
       <a href="{{ url }}" {% if page == key %}aria-current="page"{% endif %}>{{ label }}</a>{% endfor %}
       <a class="pdf" href="{{ url_for('packet', source=source) }}" download>Print packet (PDF)</a>
     </nav>

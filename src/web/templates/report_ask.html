@@ -1,0 +1,24 @@
+{% extends "report_base.html" %}
+{% block head %}{% if waiting %}<noscript><meta http-equiv="refresh" content="5"></noscript>{% endif %}{% endblock %}
+{% block report %}
+<h1>Ask about the game</h1>
+{% if not answers and not waiting %}<p class="lede">Ask what you'd ask an assistant coach. Answers come from the film of {{ us.team }} and {{ them.team }}, and say so when the film can't tell.</p>{% endif %}
+{% if answers or waiting %}<ol class="chat">
+{% for a in answers %}<li {% if loop.last and not waiting %}id="latest"{% endif %}>
+  <h2 class="asked">{{ a.question }}</h2>
+  {% if a.problem %}<p class="banner" role="alert">{{ a.problem }} Here's the free answer instead.</p>{% endif %}
+  <div class="said">{{ a.html }}</div>
+  {% for d in a.drills %}<section class="drill-card">
+    <div><h3>{{ d.name }}</h3><p class="quiet">{{ d.minutes }} minutes{% if d.why %}. {{ d.why }}{% endif %}</p>
+    <dl><div><dt>Set up</dt><dd>{{ d.setup }}</dd></div><div><dt>How it works</dt><dd>{{ d.how }}</dd></div><div><dt>Say this</dt><dd>{{ d.point }}</dd></div></dl></div>
+    {% if d.picture %}<div>{{ d.picture }}<p class="quiet keys"><i class="us"></i>Us <i class="them"></i>{{ them.team }} <span class="line"></span>Pass <span class="line dash"></span>Run</p></div>{% endif %}
+  </section>{% endfor %}
+  <p class="quiet by">{% if a.by == 'claude' %}Claude, using your film report{% if a.spent %}. Cost about ${{ '%.2f'|format([a.spent, 0.01]|max) }}{% endif %}{% else %}Free answer from your film report{% endif %}</p>
+</li>{% endfor %}
+{% if waiting %}<li id="latest" data-asking="{{ source }}"><h2 class="asked">{{ waiting.question }}</h2><p class="working" role="status"><i></i><span data-text>{{ waiting.text }}</span></p></li>{% endif %}
+</ol>{% endif %}
+{% include "ask_form.html" %}
+{% if source == 'sample' %}<p class="quiet">These teams are made up, so the sample only gives free answers.</p>
+{% elif not has_key %}<p class="quiet">The free answers know the common questions: pressing, who to mark, strengths, weaknesses, formations, set pieces, goals and drills. To ask anything in your own words, <a href="{{ url_for('settings') }}">add an Anthropic key</a>. Claude then answers, and Anthropic charges the key.</p>{% endif %}
+{% if answers and not waiting %}<form method="post" action="{{ url_for('clear_chat', source=source) }}" data-confirm="Clear every question and answer about this game?"><button class="link">Clear this chat</button></form>{% endif %}
+{% endblock %}

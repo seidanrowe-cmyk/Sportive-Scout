@@ -19,6 +19,7 @@ Cost: about 2,000-3,000 words' worth of tokens per moment. See
 import base64
 import json
 import re
+from contextlib import contextmanager
 
 from src import config
 from src.analyzer import Analyzer
@@ -62,6 +63,32 @@ Reply with ONLY a JSON object: {"entries": [ ... one per cell ... ]}"""
 
 class ApiKeyProblem(RuntimeError):
     """The key is missing or was refused; the message says so in plain words."""
+
+
+@contextmanager
+def plain_problems(a, kept=""):
+    """Turn the API's errors into ApiKeyProblem with words a coach can act on.
+    `a`: the anthropic module. `kept`: what isn't lost, added where it helps."""
+    kept = f"; {kept}" if kept else ""
+    try:
+        yield
+    except a.AuthenticationError as error:
+        raise ApiKeyProblem("Claude didn't accept the API key. Check it was copied "
+                            "whole (it starts with sk-ant-).") from error
+    except a.PermissionDeniedError as error:
+        raise ApiKeyProblem("That API key isn't allowed to use Claude. Check the "
+                            "account at console.anthropic.com.") from error
+    except a.RateLimitError as error:
+        raise ApiKeyProblem("Claude is busy or the account hit its limit. Wait a few "
+                            f"minutes and press the button again{kept}.") from error
+    except a.APIConnectionError as error:
+        raise ApiKeyProblem("Couldn't reach Claude. Check the internet connection.") from error
+    except a.APIStatusError as error:
+        if "credit" in str(error).lower():
+            raise ApiKeyProblem("The Anthropic account is out of credit. Add some at "
+                                "console.anthropic.com, then try again.") from error
+        raise ApiKeyProblem(f"Claude returned an error ({error.status_code}). Try again "
+                            f"later{kept}.") from error
 
 
 def estimate_cost(n_grids, n_moments):
@@ -165,8 +192,7 @@ class ApiAnalyzer(Analyzer):
         return clean_entries(entries, valid)
 
     def _send(self, content):
-        a = self.anthropic
-        try:
+        with plain_problems(self.anthropic, "finished moments are kept"):
             with self.client.beta.messages.stream(
                 model=self.model,
                 max_tokens=32000,
@@ -180,23 +206,6 @@ class ApiAnalyzer(Analyzer):
                 messages=[{"role": "user", "content": content}],
             ) as stream:
                 response = stream.get_final_message()
-        except a.AuthenticationError as error:
-            raise ApiKeyProblem("Claude didn't accept the API key. Check it was copied "
-                                "whole (it starts with sk-ant-).") from error
-        except a.PermissionDeniedError as error:
-            raise ApiKeyProblem("That API key isn't allowed to use Claude. Check the "
-                                "account at console.anthropic.com.") from error
-        except a.RateLimitError as error:
-            raise ApiKeyProblem("Claude is busy or the account hit its limit. Wait a few "
-                                "minutes and press the button again; finished moments are kept.") from error
-        except a.APIConnectionError as error:
-            raise ApiKeyProblem("Couldn't reach Claude. Check the internet connection.") from error
-        except a.APIStatusError as error:
-            if "credit" in str(error).lower():
-                raise ApiKeyProblem("The Anthropic account is out of credit. Add some at "
-                                    "console.anthropic.com, then try again.") from error
-            raise ApiKeyProblem(f"Claude returned an error ({error.status_code}). Try again "
-                                "later; finished moments are kept.") from error
         u = response.usage
         self.usage["input_tokens"] += u.input_tokens
         self.usage["output_tokens"] += u.output_tokens

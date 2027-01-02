@@ -74,6 +74,15 @@ saves a short PDF for your staff.
 
 The first analysis downloads a small player-finding file (about 36 MB).
 
+### Ask a question
+
+Open the report and click **Ask**. Type what you want to know, like "What drills get us ready
+for their press?" or "Who should we double-team?". Click any time in the answer to watch it.
+
+It can only name a player if someone marked shirt numbers on the **Mark moments** page. The
+free answers know the common questions. With an Anthropic key (see below) you can tick a box and
+Claude answers anything, for at most $0.50 a question.
+
 ## Claude's close look (optional, costs money)
 
 Everything above is free. On the **Settings** page there's a spot for an **Anthropic key**.
