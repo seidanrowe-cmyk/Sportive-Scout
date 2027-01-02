@@ -1,22 +1,25 @@
 # Coach demo: run-sheet (about 10 minutes)
 
 For Zeidan, showing Sportive Scout to his coach on his own laptop.
-Updated Jan 1, 2027 for the new website version (the pull request "New website,
-fixes from a full U-High game test, and honest reports").
+Updated Jan 2, 2027 for the new website version, the near-goal playback and the
+Ask page (the Ask page arrives with the pull request "Add the Ask page: questions
+answered from the film").
 
 The rule for demo day: **nothing gets analyzed live.** Every report is ready before
 the coach sits down, so every click opens in a second.
 
 ## Before demo day (give yourself an evening)
 
-1. **Get the new version.** After the new-website pull request is merged, download a
-   fresh copy from GitHub (or run `git pull`), then double-click the start file. The
-   first start sets things up again and takes a few minutes.
+1. **Get the new version.** Download a fresh copy from GitHub (or run `git pull`),
+   then double-click the start file. The first start sets things up again and takes a
+   few minutes. If the film is already saved from an older version, open it and
+   choose **Watch it again**.
 2. **Add the U-High vs George Washington film once.** Click **Add a film**, pick it
    from the list, type both team names, click each team's shirt, and use the slider
    and **Set to this picture** for kickoff, halftime, the second-half kickoff and the
-   final whistle. Say which goal U-High attacks first, add the goals and the final
-   score (5-1), then **Save and analyze**. One film now gives a report on both teams.
+   final whistle. Say which goal U-High attacks first, add the goals and always
+   the final score (5-1), so the report warns you in red if a goal is missing. Then
+   **Save and analyze**. One film now gives a report on both teams.
 3. **Let it run.** The new version looks every 2 seconds, so a full game takes
    **over an hour**. Keep the laptop plugged in and awake, and keep the black window
    open. You can close the page and come back.
@@ -26,12 +29,17 @@ the coach sits down, so every click opens in a second.
    **Not a goal** for each one it found.
 6. **Mark the shots and set pieces.** The copy on your laptop finds goals by itself
    but can't see shots, corners or free kicks, and the hand-checked marks from the
-   cloud report don't come with the download. Open **Mark moments**, play the film,
-   and add each shot, corner and free kick near the box. If you mark every shot,
+   cloud report don't come with the download. Open **Mark moments**, scroll to
+   **Every time players were near a goal** and press **Play them one after another**:
+   it skips everything else (about half the game). Add each shot, corner and free
+   kick near the box as you go. If you mark every shot,
    tick the box at the bottom so the report counts them. Without this, **The game**
    page shows the goals but not the 20 shots.
 7. **Read the report.** Go through **Summary**, **The game**, both team pages and
    **Game plan**. Pick the goal you'll play for the coach and note its time.
+   Then open **Ask** and try the free answers with two questions you'll use in the
+   demo, like "What drills get us ready for their press?" and "What is our biggest
+   weakness?". Keep the ones with good answers.
 8. **Make the backup.** Click **Print packet (PDF)** and put the PDF on your phone or
    a USB stick. If the laptop has trouble on the day, you show the packet.
 9. **Rehearse once** with a timer, start to finish.
@@ -53,7 +61,8 @@ the coach sits down, so every click opens in a second.
 | 4:30-6:00 | **George Washington** page | Where they like to play and what they left open. |
 | 6:00-7:00 | **U-High** page | One thing we need to fix (for this game: giving away free kicks near our own box). Coaches trust a tool that also finds our problems. |
 | 7:00-8:00 | **Game plan** | "Exploit their weaknesses" and the first-minutes checklist. |
-| 8:00-9:00 | **Films → Add a film** and **Print packet (PDF)** | Show how a new game gets in, and the PDF he could hand to staff. Don't press Save and analyze. |
+| 8:00-8:45 | **Ask** | Type one of the questions you tried, then click a time in the answer to watch it. Let the coach ask one too. |
+| 8:45-9:00 | **Print packet (PDF)** | The PDF he could hand to staff. |
 | 9:00-10:00 | Back to Summary | Ask: "Which game should I run next, and what would you want it to tell you?" |
 
 ## Be honest about these if they come up
@@ -66,6 +75,10 @@ the coach sits down, so every click opens in a second.
   tried with a real key).
 - **It's new:** goal-finding was tuned on this one film, so another film could miss
   a goal. Every finding has a time to check on film.
+- **Ask:** the free answers cover common questions with fixed rules, not AI. They
+  can't name a player until shirt numbers are marked. Free-form AI answers need a
+  paid Anthropic key (at most $0.50 a question), which a parent would set up, and
+  haven't been tried with a real key.
 - **Speed:** a full game takes over an hour on a laptop, so you run it the night
   before.
 - **Privacy:** the film never leaves the laptop. Nothing is uploaded.
