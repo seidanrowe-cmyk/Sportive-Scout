@@ -24,4 +24,6 @@
   <dl><div><dt>Set up</dt><dd>{{ drill.setup }}</dd></div><div><dt>How it works</dt><dd>{{ drill.how }}</dd></div><div><dt>Say this</dt><dd>{{ drill.point }}</dd></div></dl>
 </section>
 {% endif %}
+{% if us.frames_wide or them.frames_wide %}<section><h2>Ask about {{ them.team }}, or your own team</h2>
+{% include "ask_form.html" %}</section>{% endif %}
 {% endblock %}

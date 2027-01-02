@@ -27,11 +27,21 @@ python -m pytest                      # the tests
 | A film | Progress, a check picture with a box around every player, fix or delete |
 | Mark moments | Play the film, check the goals it found, watch every time players were near a goal, mark shots, corners and free kicks |
 | Report | Three takeaways and a drill, the story of the game, a page per team, the game plan, a PDF to print |
+| Ask | Ask about either team in your own words. Free answers for the common questions, or Claude with your key |
 | Sample | The same report with made-up teams |
 | Settings | The optional Anthropic key |
 
 Films are read where they are. Nothing is uploaded, and only your computer can open the
 site. One film of two teams gives both of them a report.
+
+## Asking questions
+After a film is analyzed, the report has an **Ask** page. Answers link to the moments on film
+that back them up, and say so when the film can't tell. Chats are saved in `chats/` on your computer.
+- **Free:** rules in `src/ask/builtin.py` answer the common questions (pressing, who to mark,
+  strengths, weaknesses, formations, set pieces, goals, drills). One question at a time.
+- **With an Anthropic key and the box ticked:** Claude looks up what it needs in the report's facts
+  (`src/ask/agent.py`), remembers the conversation and can draw drills. It gets text only, never
+  film, and stops before $0.50 a question. Not yet tried with a real key.
 
 ## How the app watches a game (free, on your computer)
 - **Players and ball:** YOLOX-S, a free object-finder model (Apache 2.0 license), run

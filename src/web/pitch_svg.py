@@ -199,3 +199,26 @@ def finding_area(tags, who):
     x, y, w, h = area
     return _pitch(f'<rect class="area {who}" x="{x}" y="{y}" width="{w}" height="{h}" rx="1"/>',
                   "Where on the pitch this happens", cls="small")
+
+
+def drill(players, moves=(), label="How it's set up"):
+    """A practice drill: who stands where, and arrows for the key passes and runs.
+    Spots are 0-100 along and across the pitch."""
+    def at(x, y):
+        return x * LENGTH / 100, y * WIDTH / 100
+    marks = []
+    for m in moves:
+        (x1, y1), (x2, y2) = at(*m["from"]), at(*m["to"])
+        far = ((x2 - x1) ** 2 + (y2 - y1) ** 2) ** 0.5
+        if far < 1:
+            continue
+        ux, uy = (x2 - x1) / far, (y2 - y1) / far
+        tip = f"M{x2:.1f} {y2:.1f}L{x2 - 2.6 * ux - 1.5 * uy:.1f} {y2 - 2.6 * uy + 1.5 * ux:.1f}" \
+              f"L{x2 - 2.6 * ux + 1.5 * uy:.1f} {y2 - 2.6 * uy - 1.5 * ux:.1f}z"
+        marks.append(f'<path class="move{" dash" if m["kind"] == "run" else ""}" d="M{x1:.1f} {y1:.1f}L{x2 - 2 * ux:.1f} '
+                     f'{y2 - 2 * uy:.1f}"/><path class="tip" d="{tip}"/>')
+    for p in players:
+        x, y = at(p["x"], p["y"])
+        who = {"them": "them", "keeper": "us keeper"}.get(p["team"], "us")
+        marks.append(f'<circle class="player {who}" cx="{x:.1f}" cy="{y:.1f}" r="2.3"/>')
+    return _pitch('<g class="over">' + "".join(marks) + "</g>", label)

@@ -1,0 +1,7 @@
+<form method="post" action="{{ url_for('ask', source=source) }}" class="ask">
+  <label for="question">Your question</label>
+  <div class="ask-row"><textarea id="question" name="question" rows="2" maxlength="600" placeholder="How do we stop their winger?" {% if waiting %}disabled{% endif %}></textarea>
+  <button class="btn send" {% if waiting %}disabled{% endif %}>Ask</button></div>
+  {% if claude %}<label class="check"><input type="checkbox" name="claude" checked><span>Have Claude answer, charged to your key. At most ${{ '%.2f'|format(ask_price) }} a question. Untick for a free answer</span></label>{% endif %}
+  {% if not waiting %}<div class="ideas" role="group" aria-label="Questions to try">{% for idea in ideas %}<button name="pick" value="{{ idea }}">{{ idea }}</button>{% endfor %}</div>{% endif %}
+</form>
